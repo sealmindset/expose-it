@@ -58,6 +58,16 @@ def blocks(inv):
                 "not searched (sign-ins are searched only through an application that names a host)") + " |")
     c.append(f"| Zone names outside the asked range (not checked) | {inv.get('zone_outside_range', 0):,} |")
     c.append(f"| Gaps | {len(inv['gaps']):,} |")
+    zs = inv.get("zones") or {}
+    if zs:   # per zone: a run over several domains must not hide one domain's names inside the totals
+        yn = lambda v: "not read" if v is None else ("yes" if v else "no")
+        c += ["", "| Zone | Names | NO RECORD | ALIVE | PARKED | DANGLING | NOT PROVEN | Wildcard (public / internal) | CAA (public) |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for d, z in zs.items():
+            st = z["states"]
+            caa = "not read" if z.get("caa") is None else ("; ".join(z["caa"]) or "none (any authority may issue)")
+            c.append(f"| {d} | {z['names']:,} | " + " | ".join(f"{st.get(k, 0):,}" for k in ("NO RECORD", "ALIVE", "PARKED", "DANGLING", "NOT PROVEN"))
+                     + f" | {yn(z.get('wildcard_public'))} / {yn(z.get('wildcard_internal'))} | {cell(caa)} |")
     out["counts"] = c
 
     cv = inv["coverage"]

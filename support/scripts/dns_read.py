@@ -8,7 +8,8 @@ Public view: DNS-over-HTTPS to the resolvers in the config ("doh", default dns.g
   is read over HTTPS; the resolver passes the zone's own authoritative answer through (its "Comment" names the server).
 Internal view: dig against the private nameservers this Mac uses (scutil --dns), or the config's "internal_resolvers".
   No private nameserver (off the corporate network): the internal view is NOT ASSESSED, never "no record".
-Controls, per view: the zone's SOA answers (the view can see the zone), and a random name that cannot exist
+Controls, per view: the zone's SOA answers (the view can see the zone), the zone's CAA record (public view: which
+  certificate authorities may issue for it; none means any may), and a random name that cannot exist
   (expose-it-probe-<random>) -- if it resolves, the zone has a wildcard and a guessed name's answer proves nothing.
 PTR: every address either view returned, looked up in both views.
 Route 53: when the config names an AWS profile, the hosted zone's record list is read (route53:ListResourceRecordSets).
@@ -40,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _expose as X  # noqa: E402
 
 C = X.C
-TYPES = {1: "A", 5: "CNAME", 28: "AAAA", 12: "PTR", 6: "SOA", 2: "NS"}
+TYPES = {1: "A", 5: "CNAME", 28: "AAAA", 12: "PTR", 6: "SOA", 2: "NS", 257: "CAA"}
 STATUS = {0: "NOERROR", 1: "FORMERR", 2: "SERVFAIL", 3: "NXDOMAIN", 5: "REFUSED"}
 _ctx = C.tls()
 
@@ -223,8 +224,9 @@ def main():
     for d in domains:
         soa = doh_one(cfg["doh"], d, "SOA")
         wc = doh_one(cfg["doh"], probes[d], "A")
+        caa = doh_one(cfg["doh"], d, "CAA")   # which certificate authorities may issue for the zone (none = any may)
         controls["public"][d] = {"soa": soa, "probe": probes[d], "probe_answer": wc,
-                                 "wildcard": bool(wc.get("answer")) and wc.get("status") == "NOERROR"}
+                                 "wildcard": bool(wc.get("answer")) and wc.get("status") == "NOERROR", "caa": caa}
     internal_server = None
     for ns in resolvers:
         got = dig_batch(ns, [(d, "SOA") for d in domains] + [(probes[d], "A") for d in domains])
@@ -237,7 +239,7 @@ def main():
                                            "wildcard": bool(p.get("answer")) and p.get("status") == "NOERROR"}
             break
     controls["internal_server"] = internal_server
-    C.save(od, "controls", "dns", {"what": "SOA and a random name per zone, in each view"}, 200, controls)
+    C.save(od, "controls", "dns", {"what": "SOA, CAA (public) and a random name per zone, in each view"}, 200, controls)
 
     # --- public view ------------------------------------------------------------------------------------------
     public, unanswered = {}, []

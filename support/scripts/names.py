@@ -7,8 +7,10 @@
 A spec is one of:
   bed1.comfort.com                      one name
   bed{1..999}.comfort.com               a numeric range (bash-style braces); the label part around the braces is kept
+  bed{1..999}.{comfort,sleepnumber}.com a list in braces makes one spec per item, before ranges expand (bash-style):
+                                        here bed{1..999}.comfort.com and bed{1..999}.sleepnumber.com
   @names.txt                            a file: one spec per line, '#' starts a comment
-Specs may also be separated by commas or spaces inside one argument.
+Specs may also be separated by commas or spaces inside one argument (a comma inside braces belongs to the list).
 
 Padding (--pad, default width): bed1 and bed001 are different DNS names.
   width  every number unpadded AND zero-padded to the width of the range's upper bound:
@@ -37,6 +39,46 @@ LIMIT = 20000
 BRACE = re.compile(r"^(?P<pre>[^{}]*)\{(?P<lo>\d+)\.\.(?P<hi>\d+)\}(?P<post>[^{}]*)$")
 
 
+def split_specs(text):
+    """Split on commas and spaces outside braces: 'a.com, bed{1..3}.{x,y}.com' -> ['a.com', 'bed{1..3}.{x,y}.com']."""
+    out, cur, depth = [], "", 0
+    for ch in text:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                sys.exit(f"expose-it: '{text.strip()}' closes a brace it never opened. Nothing was written.")
+        if depth == 0 and (ch == "," or ch.isspace()):
+            if cur:
+                out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if depth:
+        sys.exit(f"expose-it: '{text.strip()}' opens a brace it never closes. Nothing was written.")
+    if cur:
+        out.append(cur)
+    return out
+
+
+LIST = re.compile(r"\{([^{}]*,[^{}]*)\}")   # {a,b,c}: a list; {1..9} (no comma) is a range and stays
+
+
+def alternatives(spec):
+    """Every list in braces expanded, left to right: bed{1..9}.{a,b}.com -> bed{1..9}.a.com, bed{1..9}.b.com."""
+    m = LIST.search(spec)
+    if not m:
+        return [spec]
+    items = m.group(1).split(",")
+    if any(not i.strip() for i in items):
+        sys.exit(f"expose-it: '{spec}' has an empty item in a list in braces. Nothing was written.")
+    out = []
+    for i in items:
+        out += alternatives(spec[:m.start()] + i.strip() + spec[m.end():])
+    return out
+
+
 def specs_from(args):
     out = []
     for a in args:
@@ -45,9 +87,9 @@ def specs_from(args):
                 for line in f:
                     line = line.split("#", 1)[0].strip()
                     if line:
-                        out += [s for s in re.split(r"[,\s]+", line) if s]
+                        out += split_specs(line)
         else:
-            out += [s for s in re.split(r"[,\s]+", a) if s]
+            out += split_specs(a)
     return out
 
 
@@ -107,7 +149,7 @@ def expand(project, argv):
     if not specs:
         sys.exit("expose-it: no names given. Nothing was written.")
     seen, patterns = {}, []
-    for s in specs:
+    for s in [x for sp in specs for x in alternatives(sp)]:
         got, pat = expand_one(s, pad)
         src = "pattern" if pat else "list"
         if pat:

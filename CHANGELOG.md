@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 -- 2026-12-16
+
+Rob: "We need to have more than one domain for example *.comfort.com, *.selectcomfort.com & *.sleepnumber.com" -- the
+same bed range on each domain.
+
+- A list in braces makes one spec per item, before ranges expand: `bed{1..999}.{comfort,selectcomfort,sleepnumber}.com`
+  is three ranges (3,294 names with the default padding). Commas inside braces belong to the list; commas and spaces
+  outside still separate specs, on the command line and in a file. An unclosed brace or an empty item is refused and
+  nothing is written.
+- dns_read.py reads each zone's CAA record in the public view (which certificate authorities may issue; none means
+  any may), so the report's certificate claims come from a saved read.
+- inventory.json gains "zones": per domain, the names, their states, the wildcard controls and CAA; technical.md's
+  counts block gains a row per zone, so one domain's names never hide inside the totals.
+- The readers already worked per domain (wildcard probe, SOA, Route 53, Defender's domain list); tests now hold a
+  multi-domain run: tests/test-names.sh (lists, splitting, refusals, the zone merge per domain) and
+  tests/test-access.sh (a row per zone, CAA shown, "none" when a zone has no CAA).
+
 ## 1.3.1 -- 2026-12-16
 
 Found by the second independent fact-check of the first live report.

@@ -1,4 +1,4 @@
-**/expose-it 1.3.1.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
+**/expose-it 1.4.0.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
 
 # /expose-it
 
@@ -39,6 +39,7 @@ Entra sign-ins). Every verdict carries its evidence and where to look for it in 
 | You type | What happens |
 |---|---|
 | `/expose-it bed{1..999}.comfort.com` | 1,098 names, plus every name the zone's EASM inventory holds in that range |
+| `/expose-it bed{1..999}.{comfort,selectcomfort,sleepnumber}.com` | the same range on three domains (3,294 names), each zone with its own controls and its own row in the counts |
 | `/expose-it host1.x.com host2.x.com` or `@names.txt` | exactly those names |
 | `--pad none` / `--pad all` | only as written / every padding width |
 | `/expose-it check <project>` | availability checks for an earlier run (no root) |

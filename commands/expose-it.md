@@ -1,6 +1,6 @@
 ---
 name: expose-it
-description: Find out whether a list of host names is still in use, and who can reach it. For each name (a list, a file, or a range such as bed{1..999}.comfort.com, which also checks the zero-padded bed001-bed099), it decides ALIVE, PARKED, DANGLING (points at nothing that answers, or at an alias that does not exist), NOT PROVEN or NO RECORD; and for the ones in use, whether they run IIS, the OS, the hostname, the IP addresses, whether they are internal only or exposed to the internet (Defender EASM decides), and who successfully reached them (managed devices from Defender for Endpoint, users from Entra sign-ins). Passive and read-only first (public and internal DNS, the zone's known hosts, EASM, Defender, Entra); then, only for our own addresses left NOT PROVEN and only on the person's go, availability checks the way a monitor makes them (a connection, a TLS handshake naming the host, one HTTP HEAD, an honest user agent; a few at a time, random order, random gaps and pauses; no root), with controls so a check from the wrong place proves nothing; DNS answers are kept in a local cache and reused. A deeper nmap look runs only when asked, as root through the macOS administrator prompt. Ships the leadership briefing + technical companion + generated appendix, the inventory as CSV, and drafts for the CSIRT channel, as Markdown and PDF, closed by an independent fact-check. Only when the user asks -- they run /expose-it, or ask "are these hosts alive or parked", "which of these names are still in use", "is bed12.comfort.com running IIS", "who is reaching these hosts" -- never start it on your own.
+description: Find out whether a list of host names is still in use, and who can reach it. For each name (a list, a file, or a range such as bed{1..999}.comfort.com, which also checks the zero-padded bed001-bed099, over one domain or several: bed{1..999}.{comfort,selectcomfort,sleepnumber}.com), it decides ALIVE, PARKED, DANGLING (points at nothing that answers, or at an alias that does not exist), NOT PROVEN or NO RECORD; and for the ones in use, whether they run IIS, the OS, the hostname, the IP addresses, whether they are internal only or exposed to the internet (Defender EASM decides), and who successfully reached them (managed devices from Defender for Endpoint, users from Entra sign-ins). Passive and read-only first (public and internal DNS, the zone's known hosts, EASM, Defender, Entra); then, only for our own addresses left NOT PROVEN and only on the person's go, availability checks the way a monitor makes them (a connection, a TLS handshake naming the host, one HTTP HEAD, an honest user agent; a few at a time, random order, random gaps and pauses; no root), with controls so a check from the wrong place proves nothing; DNS answers are kept in a local cache and reused. A deeper nmap look runs only when asked, as root through the macOS administrator prompt. Ships the leadership briefing + technical companion + generated appendix, the inventory as CSV, and drafts for the CSIRT channel, as Markdown and PDF, closed by an independent fact-check. Only when the user asks -- they run /expose-it, or ask "are these hosts alive or parked", "which of these names are still in use", "is bed12.comfort.com running IIS", "who is reaching these hosts" -- never start it on your own.
 argument-hint: "<names | range | @file> [--pad width|none|all] | check <project> | scan <project> [tier1|tier2] | read-scan <project> <xml> | rebuild <project> | refresh <project> [--fresh] | update | help"
 allowed-tools:
   - Read
@@ -35,11 +35,12 @@ line; `update` says the version before and after; the build's first line names t
 
 **When the input is exactly `help` (any case), or `--help` or `-h`: show the list below as it is, and do nothing else.**
 
-**/expose-it 1.3.1.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
+**/expose-it 1.4.0.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
 
 | You type | What happens |
 |---|---|
 | `/expose-it bed{1..999}.comfort.com` | 1,098 names (bed1-bed999 and bed001-bed099), plus every name the zone's EASM inventory holds in that range; all decided passively, then availability checks offered for what is left |
+| `/expose-it bed{1..999}.{comfort,selectcomfort,sleepnumber}.com` | the same range on several domains (here 3,294 names): a list in braces makes one range per domain; each zone gets its own controls, CAA read and row in the counts |
 | `/expose-it host1.x.com host2.x.com` or `@names.txt` | exactly those names (a file: one per line, `#` comments) |
 | `--pad none` / `--pad all` | only as written / every padding width (bed1, bed01, bed001) |
 | `/expose-it check <project>` | availability checks for an earlier run: our NOT PROVEN addresses, one connection, TLS handshake and HEAD each, spread out at random; no root |
@@ -89,7 +90,8 @@ and why; never "up to date".
 ## A run (names, a range or a file)
 
 1. **Say what was chosen, in one line**, starting with the version: the names as you will pass them (translate prose
-   such as "bed1 through bed999" into `bed{1..999}.comfort.com` and show it), the padding, the window (config
+   such as "bed1 through bed999" into `bed{1..999}.comfort.com`, and "on comfort.com, selectcomfort.com and sleepnumber.com"
+   into `bed{1..999}.{comfort,selectcomfort,sleepnumber}.com`, and show it), the padding, the window (config
    `window_days`, default 30), that everything is read-only and that availability checks are only offered.
 2. **Setup.** `~/.claude/expose-it/config.json` must exist (fields in `scripts/_expose.py` DEFAULTS). Missing: ask once
    whether to create it from `~/.claude/threats-it/environment.md` (hunting app file and id, the SigninLogs

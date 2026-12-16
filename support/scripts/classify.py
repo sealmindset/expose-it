@@ -656,6 +656,18 @@ def main():
                         "port_check": port_cov,
                         "route53": ok(R.r53), "owners": ok(R.owners)},
            "names": out}
+    # per zone: how many names, their states, the wildcard controls, and who may issue certificates (CAA)
+    zones = {}
+    for d in sorted({r["name"].partition(".")[2] for r in out}):
+        rs = [r for r in out if r["name"].partition(".")[2] == d]
+        pc, ic = ctl["public"].get(d) or {}, ctl["internal"].get(d) or {}
+        caa = pc.get("caa")
+        zones[d] = {"names": len(rs), "states": {s: sum(1 for r in rs if r["state"]["value"] == s)
+                                                 for s in ("NO RECORD", "ALIVE", "PARKED", "DANGLING", NP)},
+                    "wildcard_public": pc.get("wildcard"), "wildcard_internal": ic.get("wildcard"),
+                    "caa": None if not caa or caa.get("error") else
+                    [a["data"] for a in caa.get("answer", []) if a.get("type") in ("CAA", "257")]}
+    inv["zones"] = zones
     X.write_json(project, "data/derived/inventory.json", inv)
     head = [
         ("Names checked", len(out), True), ("NO RECORD", S("NO RECORD"), True), ("ALIVE", S("ALIVE"), True),

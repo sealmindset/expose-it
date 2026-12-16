@@ -5,7 +5,7 @@ and what it covers is NOT ASSESSED, never "none". Exit 3: stop and ask. Exit 4: 
 
 | Source | Script | Proves | Cannot prove | Closes the gap |
 |---|---|---|---|---|
-| Public DNS (DNS over HTTPS: dns.google, then Cloudflare) | dns_read.py | the name exists outside; addresses; alias chain; wildcard control | names nobody guessed | plain DNS to outside resolvers is blocked here, so HTTPS is the only route |
+| Public DNS (DNS over HTTPS: dns.google, then Cloudflare) | dns_read.py | the name exists outside; addresses; alias chain; wildcard control; each zone's CAA record | names nobody guessed | plain DNS to outside resolvers is blocked here, so HTTPS is the only route |
 | Internal DNS (the private resolver this Mac uses) | dns_read.py | the name exists inside | names nobody guessed; anything off the corporate network | run from the corporate network |
 | Route 53 record list | dns_read.py (`aws_profile`) | every name in the public zone | | route53:ListHostedZonesByName and route53:ListResourceRecordSets on the hosted zone, from the AWS account owner |
 | Internal zone listing | not built | every name in the internal zone | | a read-only API key for the internal DNS service (Infoblox BloxOne DDI: DNS data, read), from the DDI administrator |

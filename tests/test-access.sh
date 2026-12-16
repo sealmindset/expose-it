@@ -88,4 +88,23 @@ check "a device matched by name and address counts its events once (5, not 7)" \
   [ "$(inv "$t/dup" web.example.com "{d['device']: d['events'] for d in r['accessed']['devices']}['laptop-a']")" = 5 ]
 check "a name-matched connection to another address still counts (4)" \
   [ "$(inv "$t/dup" web.example.com "{d['device']: d['events'] for d in r['accessed']['devices']}['laptop-c']")" = 4 ]
+# per zone: a second domain gets its own row, and the zone's CAA record is shown
+mk "$t/zones" 'import copy
+def ctl(d):
+    pub = d["result"]["public"]
+    pub["example.com"]["caa"] = {"status": "NOERROR", "answer": [{"name": "example.com", "type": "CAA", "data": "0 issue digicert.com"}]}
+    pub["example.org"] = dict(copy.deepcopy(pub["example.com"]), caa={"status": "NOERROR", "answer": []})
+patch("controls", ctl)
+def pub(d):
+    d["result"]["names"]["www.example.org"] = {"answered": True, "status": "NXDOMAIN", "a": [], "aaaa": [], "cname": []}
+patch("public", pub)
+def internal(d):
+    d["result"]["names"]["www.example.org"] = {"answered": True, "status": "NXDOMAIN", "a": [], "aaaa": [], "cname": []}
+patch("internal", internal)
+import json
+f = p + "/data/curated/names.json"; n = json.load(open(f)); n["names"].append({"name": "www.example.org", "sources": ["list"]}); json.dump(n, open(f, "w"))' \
+  || { echo "FAIL build of the two-zone case"; fail=1; }
+check "the counts block has a row per zone" bash -c "grep -q '^| example.com | 8 |' '$t/zones/technical.md' && grep -q '^| example.org | 1 | 1 |' '$t/zones/technical.md'"
+check "a zone's CAA record is shown" grep -q 'digicert.com' "$t/zones/technical.md"
+check "a zone with no CAA says any authority may issue" grep -q '^| example.org .*none (any authority may issue)' "$t/zones/technical.md"
 exit $fail
