@@ -629,6 +629,14 @@ def main():
     alive = [r for r in out if r["state"]["value"] == "ALIVE"]
     resolving = [r for r in out if r["state"]["value"] != "NO RECORD"]
     zone_label = ", ".join(sorted({r["name"].partition(".")[2] for r in out}))
+    # what each kind of port check covered: availability checks (check.py) apart from nmap's tiers
+    def addrs(recs, want_check):
+        return {h["address"] for rec in recs if (rec["result"]["scan"].get("kind") == "check") == want_check
+                for h in rec["result"]["hosts"]}
+    chk = [rec for rec in R.nmap["tier1"] if rec["result"]["scan"].get("kind") == "check"]
+    port_cov = {"check": len(addrs(R.nmap["tier1"], True)),
+                "check_ports": sorted({p["port"] for rec in chk for h in rec["result"]["hosts"] for p in h["ports"]}),
+                "tier1": len(addrs(R.nmap["tier1"], False)), "tier2": len(addrs(R.nmap["tier2"], False))}
     dev_all = {d["device"] for r in out for d in r["accessed"]["devices"]}
     usr_all = {u["user"] for r in out for u in r["accessed"]["users"]}
     inv = {"version": X.version(), "made": now.isoformat(timespec="seconds"), "window_days": W, "zone_label": zone_label,
@@ -637,7 +645,7 @@ def main():
            "easm_workspace": wname, "internal_resolver": int_server, "gaps": gaps,
            "coverage": {"public_dns": pub is not None, "internal_dns": intr is not None, "easm": ok(R.hosts), "easm_blocks": len(blocks),
                         "defender": bool(defender_read), "entra_apps": apps_ok, "entra_workspaces": sorted(k for k, v in R.signins.items() if ok(v)),
-                        "port_check": {"tier1": len(nm["tier1"]), "tier2": len(nm["tier2"])},
+                        "port_check": port_cov,
                         "route53": ok(R.r53), "owners": ok(R.owners)},
            "names": out}
     X.write_json(project, "data/derived/inventory.json", inv)

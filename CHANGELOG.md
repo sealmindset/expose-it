@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 -- 2026-12-16
+
+Found building the first live report: the coverage table in technical.md called the availability check "Port check,
+tier 1 (SYN only)" and listed a tier 2 that never ran -- it counted every port result as nmap's.
+
+- classify.py records what each kind of port check covered (availability checks, nmap tier 1, nmap tier 2) apart.
+- The coverage table names the availability check with its ports, and says "not run" for an nmap tier that did not run.
+- tests/test-check.sh holds both.
+
 ## 1.2.0 -- 2026-12-16
 
 Rob, after the first live port check (a SYN sweep of 250 addresses that ran more than an hour and was stopped): "Work

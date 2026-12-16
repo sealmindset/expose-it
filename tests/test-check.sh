@@ -70,6 +70,10 @@ check "quiet: ALIVE from the check" [ "$(v "$P" quiet.example.com state.value)" 
 has() { [[ "$(v "$1" "$2" "$3")" == *"$4"* ]]; }
 check "quiet: the evidence says what answered" has "$P" quiet.example.com state.evidence http-response
 check "quiet: IIS YES from the Server header" [ "$(v "$P" quiet.example.com iis.value)" = YES ]
+cp support/templates/technical.md "$P/technical.md"
+EXPOSE_IT="$PWD/support" python3 -I $S/inventory_build.py "$P" >/dev/null 2>&1
+check "the coverage table names the availability check, not a SYN scan" grep -q '^| Availability check (a connection, a TLS handshake naming the host and one HEAD; ports [0-9, ]*) | 2 addresses |' "$P/technical.md"
+check "the coverage table says nmap tier 2 did not run" grep -q '^| nmap tier 2 (service, OS, scripts) | not run |' "$P/technical.md"
 
 Q="$t/q"; mk "$Q"
 python3 -I $S/check.py "$Q" --ports "$CLOSED" --control-internal "127.0.0.1:$OPEN" "${fast[@]}" >/dev/null 2>&1

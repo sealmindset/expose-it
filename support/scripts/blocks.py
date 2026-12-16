@@ -57,6 +57,7 @@ def blocks(inv):
 
     cv = inv["coverage"]
     yn = lambda b: "read" if b else "NOT READ"
+    pc = cv.get("port_check") or {}
     out["coverage"] = ["| Source | Status | What it decides |", "|---|---|---|",
                        f"| Public DNS (DNS over HTTPS) | {yn(cv['public_dns'])} | whether a name exists outside; its addresses and aliases |",
                        f"| Internal DNS ({cell(inv.get('internal_resolver', ''))}) | {yn(cv['internal_dns'])} | whether a name exists inside |",
@@ -67,8 +68,12 @@ def blocks(inv):
                        f"| Defender for Endpoint (advanced hunting, {W} days) | {yn(cv['defender'])} | device, OS, IIS installed or running; managed devices that connected |",
                        f"| Entra applications | {yn(cv['entra_apps'])} | which application a host serves |",
                        f"| Entra sign-ins | {', '.join(cv['entra_workspaces']) or 'NOT READ'} | users who signed in successfully |",
-                       f"| Port check, tier 1 (SYN only) | {cv['port_check']['tier1']} addresses | whether anything answers (ALIVE or DANGLING) |",
-                       f"| Port check, tier 2 (service, OS, scripts) | {cv['port_check']['tier2']} addresses | IIS, OS, the host's own name |"]
+                       f"| Availability check (a connection, a TLS handshake naming the host and one HEAD; ports "
+                       f"{', '.join(map(str, pc.get('check_ports') or [])) or '-'}) | "
+                       f"{str(pc.get('check', 0)) + ' addresses' if pc.get('check') else 'not run'} | "
+                       "whether anything answers on those ports (ALIVE, or DANGLING when nothing does); IIS from the Server header; the host's name from its certificate |",
+                       f"| nmap tier 1 (SYN only, 35 ports) | {str(pc.get('tier1', 0)) + ' addresses' if pc.get('tier1') else 'not run'} | whether anything answers (ALIVE or DANGLING) |",
+                       f"| nmap tier 2 (service, OS, scripts) | {str(pc.get('tier2', 0)) + ' addresses' if pc.get('tier2') else 'not run'} | IIS, OS, the host's own name |"]
 
     f = []
     for s in ("ALIVE", "PARKED", "DANGLING"):
