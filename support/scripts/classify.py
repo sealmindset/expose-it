@@ -344,7 +344,7 @@ def main():
                     t = (p["scripts"].get("http-title") or {}).get("output", "").lower()
                     if t and any(k in t for k in titles):
                         park.append(ev("Port check", f"{ip['ip']}:{p['port']} serves a page titled '{t[:80]}'",
-                                       f"port check from this Mac on {got[0].get('start', '')}", got[0].get("start", "")))
+                                       f"port check from a Sleep Number Mac, {got[0].get('start', '')}", got[0].get("start", "")))
         if park:
             done("PARKED", "it points at a domain-parking or domain-sale service", dns_ev + park)
             continue
@@ -369,7 +369,7 @@ def main():
                     if op:
                         how = ", ".join(sorted({p.get("reason") or "?" for p in got[1]["ports"] if p["state"] == "open"}))
                         alive.append(ev("Port check", f"{ip['ip']}: port {', '.join(map(str, op))} open ({how})",
-                                        f"port check from this Mac on {got[0].get('start', '')}", got[0].get("start", "")))
+                                        f"port check from a Sleep Number Mac, {got[0].get('start', '')}", got[0].get("start", "")))
                         break
         devices = {}
         for ip in ips:
@@ -393,7 +393,10 @@ def main():
                    for v in sorted(devices.values(), key=lambda x: -x["events"])]
         if devices:
             ips_q = " or ".join(f"RemoteIP == '{ip['ip']}'" for ip in ips) or "false"
-            alive.append(ev("Defender for Endpoint", f"{len(devices)} managed device(s) connected successfully, last {max(d['last'] for d in devices)}",
+            by_addr = any(v.startswith("address") for d in devices for v in d["via"])
+            n_name = sum(1 for d in devices if "host name" in d["via"])
+            how = ("to its address" + (f" ({n_name} of them by this name)" if n_name else "")) if by_addr else "by this name"
+            alive.append(ev("Defender for Endpoint", f"{len(devices)} managed device(s) connected successfully {how}, last {max(d['last'] for d in devices)}",
                             f"Defender XDR > Advanced hunting: DeviceNetworkEvents | where ActionType == 'ConnectionSuccess' and ({ips_q})",
                             max(d["last"] for d in devices)))
         holders = [h for ip in ips for h in holder.get(ip["ip"], [])]
@@ -408,8 +411,10 @@ def main():
                               "first": str(r["First"])[:10], "last": str(r["Last"])[:10], "workspace": wsn, "matched_by": via})
         if users:
             last_u = max(u["last"] for u in users)
+            certs = sorted({m.group(1) for u in users for m in [re.search(r"\(by (.+), a name on the host's certificate\)", u["matched_by"] or "")] if m})
+            link = f" (linked through {', '.join(certs)}, a name on the host's certificate)" if certs and all("certificate" in (u["matched_by"] or "") for u in users) else ""
             alive.append(ev("Entra sign-ins", f"{len({u['user'] for u in users})} user(s) signed in successfully to "
-                            f"{', '.join(sorted({u['app'] or u['app_id'] for u in users}))}, last {last_u}",
+                            f"{', '.join(sorted({u['app'] or u['app_id'] for u in users}))}{link}, last {last_u}",
                             "Log Analytics: SigninLogs | where ResultType == '0' and AppId in ("
                             + ", ".join(sorted({repr(u['app_id']) for u in users})) + ")", last_u))
 
@@ -458,7 +463,7 @@ def main():
             if not os_val and h["os"] and h["os"][0]["accuracy"] >= 90:
                 os_val, os_src = f"{h['os'][0]['name']} (nmap guess, {h['os'][0]['accuracy']}%)", "port check (OS guess)"
                 os_ev = [ev("Port check", f"{ip['ip']}: OS guess {h['os'][0]['name']} at {h['os'][0]['accuracy']}%",
-                            f"port check from this Mac on {scan.get('start', '')}", scan.get("start", ""))]
+                            f"port check from a Sleep Number Mac, {scan.get('start', '')}", scan.get("start", ""))]
         for sid in ("http-ntlm-info", "rdp-ntlm-info"):
             for ip_, p, sc, scan in scripts.get(sid, []):
                 el = sc.get("elems", {})
@@ -468,7 +473,7 @@ def main():
                 if not os_val and el.get("Product_Version"):
                     os_val, os_src = f"Windows (build {el['Product_Version']})", f"{sid} (the server's own answer)"
                     os_ev = [ev("Port check", f"{ip_}: {sid} Product_Version {el['Product_Version']}",
-                                f"port check from this Mac on {scan.get('start', '')}", scan.get("start", ""))]
+                                f"port check from a Sleep Number Mac, {scan.get('start', '')}", scan.get("start", ""))]
         for ip_, p, sc, scan in scripts.get("smb-os-discovery", []):
             el = sc.get("elems", {})
             if el.get("fqdn"):
@@ -530,7 +535,7 @@ def main():
                 hdr = (p["scripts"].get("http-server-header") or {}).get("output", "")
                 if IIS.search(prod) or IIS.search(hdr):
                     iis_yes.append(ev("Port check", f"{ip['ip']}:{p['port']} answers as {prod or hdr}",
-                                      f"port check from this Mac on {scan.get('start', '')}", scan.get("start", "")))
+                                      f"port check from a Sleep Number Mac, {scan.get('start', '')}", scan.get("start", "")))
                 elif p["service"].get("name", "").startswith(("http", "https", "ssl/http")):
                     web_products.append((ip["ip"], p["port"], prod or hdr or "unidentified"))
         for did in holder_ids:
@@ -548,7 +553,7 @@ def main():
         # NO from the port check only when every web port that answered named its server, and none is IIS
         if web_products and not iis_yes and all(pr != "unidentified" for _, _, pr in web_products):
             iis_no.append(ev("Port check", "web servers answering: " + "; ".join(f"{i}:{p} {pr}" for i, p, pr in web_products),
-                             "port check from this Mac (service detection)"))
+                             "port check from a Sleep Number Mac (service detection)"))
 
         def facts(state_ok):
             if not state_ok:
@@ -599,11 +604,11 @@ def main():
         if ours and not foreign and len(scanned) == len(ours):
             sc0 = nm["tier1"][scanned[0]["ip"]][0]
             d_ev = [ev("Port check", f"{ip['ip']}: no port open of the {len(nm['tier1'][ip['ip']][1]['ports']) + ((nm['tier1'][ip['ip']][1].get('other_ports') or {}).get('count') or 0)} checked",
-                       f"port check from this Mac on {sc0.get('start', '')}", sc0.get("start", "")) for ip in scanned]
+                       f"port check from a Sleep Number Mac, {sc0.get('start', '')}", sc0.get("start", "")) for ip in scanned]
             if ok(R.hosts):
                 d_ev.append(ev("Defender EASM", f"no service seen open from the internet in {W} days",
                                f"Defender EASM workspace {wname} > Inventory > host {name}"))
-            done("DANGLING", "it resolves to our address but nothing answers there: the address can be reused or taken over "
+            done("DANGLING", "it resolves to our address but nothing answered there when checked: the address can be reused or taken over "
                  "while the name still points at it", dns_ev + d_ev, exposure=NA)
             continue
 
@@ -691,7 +696,7 @@ def main():
         ("ALIVE running IIS", sum(1 for r in alive if r["iis"]["value"] == "YES"), True),
         ("ALIVE, IIS NOT PROVEN", sum(1 for r in alive if r["iis"]["value"] == NP), False),
         ("Managed devices that connected", len(dev_all), True),
-        ("Names an Entra application names", n_app, True),
+        ("Names linked to an Entra application (directly or by certificate)", n_app, True),
         ("Users who signed in", len(usr_all) if n_app and rec_ws else "not searched", True),
         ("Window (days)", W, True),
         ("Gaps", len(gaps), True),

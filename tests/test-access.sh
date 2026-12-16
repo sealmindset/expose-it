@@ -73,18 +73,24 @@ print(eval(sys.argv[3], {'r': r}))" "$1" "$2" "$3"; }
 
 # base: one application names web, one user signed in
 mk "$t/base" "pass" || { echo "FAIL build of the base case"; fail=1; }
-check "an application names a host: the headline counts it" [ "$(head_of "$t/base" 'Names an Entra application names')" = 1 ]
+check "an application names a host: the headline counts it" [ "$(head_of "$t/base" 'Names linked to an Entra application (directly or by certificate)')" = 1 ]
 check "and the users who signed in are counted" [ "$(head_of "$t/base" 'Users who signed in')" = 1 ]
 third() { [[ "$(inv "$t/base" saas.example.com "r['exposure']['reason']")" == *"outside our confirmed blocks"*"never checks them"* ]]; }
 check "the third party's address is described as outside our blocks, never checked" third
 n=$(grep -o 'port 443 open on web.example.com (internet-side scan)' "$t/base/technical.md" | wc -l | tr -d ' ')
 check "each evidence fact appears once in the findings table (got $n)" [ "$n" = 1 ]
 
+# an application linked to the host only through a name on its certificate: the evidence says so
+mk "$t/certlink" 'patch("entra_matched", lambda d: d["result"]["app-1"].update({"cert_hosts": {"web.example.com": ["portal.example.net"]}, "direct_hosts": []}))' \
+  || { echo "FAIL build of the certificate-link case"; fail=1; }
+check "sign-ins reached only through a certificate name say so in the evidence" grep -q 'user(s) signed in successfully to Web portal (linked through portal.example.net, a name on the host.s certificate)' "$t/certlink/appendix.md"
+check "a direct link adds no certificate note" bash -c "! grep -q 'linked through' '$t/base/appendix.md'"
+
 # no application names any host: sign-ins were never searched
 mk "$t/noapp" 'patch("entra_matched", lambda d: d.__setitem__("result", {}))
 patch("entra_signins_WS", lambda d: (d.__setitem__("result", []), d["request"].__setitem__("why", "no application names a host")))' \
   || { echo "FAIL build of the no-application case"; fail=1; }
-check "no application names a host: 0 names counted" [ "$(head_of "$t/noapp" 'Names an Entra application names')" = 0 ]
+check "no application names a host: 0 names counted" [ "$(head_of "$t/noapp" 'Names linked to an Entra application (directly or by certificate)')" = 0 ]
 check "and users who signed in reads 'not searched', not 0" [ "$(head_of "$t/noapp" 'Users who signed in')" = "not searched" ]
 check "the counts table says not searched" grep -q '| Users who signed in (distinct, 30 days) | not searched' "$t/noapp/technical.md"
 csv_users() { python3 -I -c "import csv,sys; print({r['name']: r['users_signed_in'] for r in csv.DictReader(open(sys.argv[1]+'/inventory.csv'))}[sys.argv[2]])" "$1" "$2"; }
@@ -143,10 +149,13 @@ mk "$t/mgmt" 'import datetime
 def add(d):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d["result"]["web.example.com"]["asset"]["services"].append({"port": 161, "portState": "open", "portStateSeen": now, "lastSeen": now})
-patch("easm_hosts", add)' || { echo "FAIL build of the management-port case"; fail=1; }
+patch("easm_hosts", add)
+patch("def_devices_by_ip", lambda d: d.__setitem__("result", []))
+patch("def_devices", lambda d: d.__setitem__("result", []))' || { echo "FAIL build of the management-port case"; fail=1; }
 python3 -I support/scripts/dm_build.py "$t/mgmt" >/dev/null || { echo "FAIL dm_build on the management-port case"; fail=1; }
 check "EXTERNAL keeps the ports EASM saw open" bash -c "python3 -I -c \"import json,sys; r={x['name']:x for x in json.load(open('$t/mgmt/data/derived/inventory.json'))['names']}['web.example.com']; sys.exit(0 if r['exposure']['ports']==[161,443] else 1)\""
 check "the management port is the first draft, named" bash -c "grep -A3 '^## Message 1' '$t/mgmt/dm.md' | grep -q 'answers on a management port .*web.example.com (.*) port 161 (SNMP)'"
 python3 -I support/scripts/dm_build.py "$t/partial" >/dev/null
+check "a host raised for a management port is not repeated in the no-sensor draft" bash -c "! grep -q 'no Defender sensor - .*web.example.com' '$t/mgmt/dm.md'"
 check "a public port alone raises no management lead" bash -c "[ -s '$t/partial/dm.md' ] && ! grep -q 'management port' '$t/partial/dm.md'"
 exit $fail

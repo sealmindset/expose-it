@@ -51,7 +51,7 @@ def blocks(inv):
     c.append(f"| ALIVE, hostname NOT PROVEN | {sum(1 for r in alive if r['hostname']['value'] == 'NOT PROVEN'):,} |")
     c.append(f"| Managed devices that connected (distinct, {W} days) | {len({d['device'] for r in R for d in r['accessed'].get('devices', [])}):,} |")
     cov = inv.get("coverage", {})
-    c.append(f"| Names an Entra application names | {cov.get('entra_names', 0):,} |")
+    c.append(f"| Names linked to an Entra application (directly or by certificate) | {cov.get('entra_names', 0):,} |")
     users = len({u['user'] for r in R for u in r['accessed'].get('users', [])})
     c.append(f"| Users who signed in (distinct, {W} days) | "
              + (f"{users:,}" if cov.get("entra_names") and cov.get("entra_workspaces") else

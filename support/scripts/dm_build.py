@@ -10,8 +10,9 @@ Leads, by area:
   still leave us open   internet-facing hosts with a management port open (ALIVE, EXTERNAL, and Defender EASM saw one of
                         MGMT open in the window: SNMP, SSH, RDP and the like), first; names in public DNS that point at
                         our addresses where nothing answers (DANGLING); names that point at a domain-parking service
-                        (PARKED); internet-facing hosts running IIS (ALIVE, EXTERNAL, IIS YES); live hosts no Defender
-                        sensor watches (which may be appliances that cannot carry one)
+                        (PARKED); internet-facing hosts running IIS (ALIVE, EXTERNAL, IIS YES)
+  to confirm            live hosts on our addresses no Defender sensor watches (they may be appliances that cannot carry
+                        one), counted by address, leaving out a host already raised for a management port
   hygiene               names only in internal DNS that point where nothing answers
 The lead-in counts the messages by area from the same records; the counts are never typed. Plain text, no tables, no
 bold. Items: the name, then its address in brackets, with "and" before the last; past 8, "and N more (all in the
@@ -89,7 +90,7 @@ def main():
     dang_pub = [r for r in R if r["state"]["value"] == "DANGLING" and r["public_dns"] == "yes"]
     if dang_pub:
         msgs.append(("open", f"Also discovered - {plural(len(dang_pub), 'name', 'names')} under {zones(dang_pub)} still in public DNS "
-                             f"{agree(len(dang_pub), 'points', 'point')} at addresses where nothing answers - {items(dang_pub)} - should be removed from public DNS as a "
+                             f"{agree(len(dang_pub), 'points', 'point')} at addresses where nothing answered when checked - {items(dang_pub)} - should be removed from public DNS as a "
                              "precaution, in case the address is reused or taken over and starts answering for our name."))
     parked = [r for r in R if r["state"]["value"] == "PARKED"]
     if parked:
@@ -104,20 +105,23 @@ def main():
                              f"Should be triaged to answer whether {agree(len(iis_ext), 'it', 'each one')} still needs to be on the internet and is patched."))
     no_sensor = [r for r in R if r["state"]["value"] == "ALIVE" and r["accessed"].get("defender") == "read"
                  and not any("Defender (device holding the address)" in h["source"] for h in r["hostname"].get("all", []))
-                 and any(i["scope"] in ("ours", "private") for i in r["ips"])]
+                 and any(i["scope"] in ("ours", "private") for i in r["ips"])
+                 and r not in mgmt]   # a host with a management port open is already message 1: one lead per message
     if no_sensor:
-        msgs.append(("open", f"{plural(len(no_sensor), 'live host', 'live hosts')} under {zones(no_sensor)} on our own addresses "
-                             f"{agree(len(no_sensor), 'has', 'have')} no Defender sensor - {items(no_sensor)}. Something answers or is "
-                             f"used there, and nothing on {agree(len(no_sensor), 'it', 'them')} reports to us. Should be triaged to "
-                             f"answer who owns {agree(len(no_sensor), 'it', 'them')} and whether {agree(len(no_sensor), 'it', 'each')} can carry a sensor "
-                             f"or is an appliance watched another way."))
+        n_addr = len({i["ip"] for r in no_sensor for i in r["ips"] if i["scope"] in ("ours", "private")})
+        what = plural(n_addr, "address", "addresses") + (f" ({plural(len(no_sensor), 'name', 'names')})" if n_addr != len(no_sensor) else "")
+        msgs.append(("confirm", f"Live hosts on {what} under {zones(no_sensor)}, all ours, have no Defender sensor - {items(no_sensor)}. "
+                                f"Something answers or is used there, and nothing on {agree(n_addr, 'it', 'them')} reports to us. Should be triaged to "
+                                f"answer who owns {agree(n_addr, 'it', 'them')} and whether {agree(n_addr, 'it', 'each')} can carry a sensor "
+                                f"or is an appliance watched another way."))
     dang_int = [r for r in R if r["state"]["value"] == "DANGLING" and r["public_dns"] != "yes"]
     if dang_int:
         msgs.append(("hygiene", f"Also discovered - {plural(len(dang_int), 'name', 'names')} under {zones(dang_int)} only in internal DNS "
-                                f"{agree(len(dang_int), 'points', 'point')} at addresses where nothing answers - {items(dang_int)} - should be removed from internal DNS as a "
+                                f"{agree(len(dang_int), 'points', 'point')} at addresses where nothing answered when checked - {items(dang_int)} - should be removed from internal DNS as a "
                                 "precaution, in case the address is handed to another machine that then answers for the old name."))
     n_open = sum(1 for a, _ in msgs if a == "open")
     n_hyg = sum(1 for a, _ in msgs if a == "hygiene")
+    n_conf = sum(1 for a, _ in msgs if a == "confirm")
     L = ["# Messages for the CSIRT channel (drafts)", "",
          f"**/expose-it {X.version()}.** Drafted by the build from the inventory of {inv['made'][:10]}; never posted or sent by the "
          "skill. Each message raises one lead; the full answer is in the report pair.", ""]
@@ -127,6 +131,7 @@ def main():
               "not).", ""]
     else:
         parts = [plural(n_open, "that still leaves us open", "that still leave us open")] if n_open else []
+        parts += [plural(n_conf, "to confirm", "to confirm")] if n_conf else []
         parts += [plural(n_hyg, "that is hygiene", "that are hygiene")] if n_hyg else []
         L += ["```", f"Found {plural(len(msgs), 'area', 'areas')} in the {zone} names that we should take a closer look into - "
               + " and ".join(parts) + ". Each one below is a lead for the team that owns it.", "```", ""]
@@ -134,7 +139,7 @@ def main():
             L += [f"## Message {i}", "", "```", t, "```", ""]
     with open(os.path.join(project, "dm.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(L))
-    print(f"/expose-it {X.version()}: dm.md, {len(msgs)} draft message(s): {n_open} still leave us open, {n_hyg} hygiene")
+    print(f"/expose-it {X.version()}: dm.md, {len(msgs)} draft message(s): {n_open} still leave us open, {n_conf} to confirm, {n_hyg} hygiene")
 
 
 if __name__ == "__main__":

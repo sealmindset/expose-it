@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.1 -- 2026-12-16
+
+From the three-domain run's third fact-check: generated text said more than the evidence, or pointed at nothing a
+reader can consult.
+
+- DANGLING reads "nothing answered there when checked" (verdict reason and CSIRT draft), not a timeless "nothing
+  answers".
+- Device evidence says what it counts: "connected successfully to its address (N of them by this name)", or "by this
+  name". Sign-in evidence reached only through a certificate name says "linked through <name>, a name on the host's
+  certificate".
+- The counts row is "Names linked to an Entra application (directly or by certificate)".
+- Evidence locators read "port check from a Sleep Number Mac, <time>" instead of "this Mac".
+- The no-sensor draft counts addresses (and names when they differ), leaves out a host already raised for a management
+  port, and is its own area, "to confirm", not "still leave us open".
+- The appendix says it is built from the saved reads behind the run, and that the companion names any carried over.
+- tests/test-access.sh and tests/test-classify.sh hold each of these.
+
 ## 1.6.0 -- 2026-12-16
 
 Found in the three-domain run: the CSIRT drafts left out its most urgent lead -- a management port Defender EASM saw
