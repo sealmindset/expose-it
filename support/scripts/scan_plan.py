@@ -92,11 +92,18 @@ def ours_blocks(project):
     return brec["result"] if brec and brec.get("http_status") == 200 else []
 
 
-def pick_controls(project, inv, targets):
+# Ports EASM may report open that usually answer over UDP (SNMP, IKE, NTP, OpenVPN, SIP, ...): a TCP check or a SYN
+# probe there fails even when the path is fine, so a control on one would discard every result. EASM does not say which.
+UDP_LIKE = {53, 67, 68, 69, 123, 137, 138, 161, 162, 500, 514, 520, 1194, 1701, 1812, 1813, 1900, 4500, 5060, 5353, 11211}
+
+
+def pick_controls(project, inv, targets, ports=None):
     """Addresses whose answer is known, so a result can prove something (references/scanning.md). Internal: the
-    internal resolver on TCP 53. Public: `public_control` in the config, else the newest open service Defender EASM saw
-    on one of ours inside the window -- its address records, and its host records mapped to the host's public
-    addresses (the same sightings classify.py counts for EXTERNAL). A control may also be a target."""
+    internal resolver on TCP 53. Public: `public_control` in the config, else an open service Defender EASM saw on one
+    of ours inside the window -- its address records, and its host records mapped to the host's public addresses (the
+    same sightings classify.py counts for EXTERNAL) -- on one of the ports being checked when there is one (the control
+    then vouches for that very port from here), else on another port that answers over TCP; newest first. A control
+    may also be a target."""
     controls = {}
     if any(X.ip_scope(ip, []) == "private" for ip in targets):
         dns_c = X.read(X.latest(project, "dns"), "controls")
@@ -128,7 +135,9 @@ def pick_controls(project, inv, targets):
             for s_ in open_svcs(v.get("asset")):
                 cands += [(s_["portStateSeen"], ip["ip"], s_["port"], f"Defender EASM saw port {s_['port']} open on {r['name']} "
                            f"({ip['ip']}) on {s_['portStateSeen'][:10]}") for ip in r["ips"] if "public" in ip["views"]]
-        for seen, ip, port, why_ in sorted(cands, reverse=True):
+        want = set(ports or [])
+        cands = [c_ for c_ in cands if c_[2] not in UDP_LIKE]
+        for seen, ip, port, why_ in sorted(cands, key=lambda c_: (c_[2] in want, c_[0]), reverse=True):
             if X.ip_scope(ip, blocks) == "ours":   # a control is checked too: ours only
                 controls["public"] = {"ip": ip, "port": port, "why": why_}
                 break
@@ -172,7 +181,7 @@ def main():
         open_ports = {h["address"]: sorted({p["port"] for p in h["ports"] if p["state"] == "open"}) for h in t1["hosts"]}
         targets = {ip: n for ip, n in targets.items() if open_ports.get(ip)}
         scan_ports = sorted({p for ip in targets for p in open_ports[ip]})
-    controls = pick_controls(project, inv, targets)   # both tiers carry their own controls: each scan vouches for itself
+    controls = pick_controls(project, inv, targets, scan_ports)   # both tiers carry their own controls: each scan vouches for itself
     for c in controls.values():
         if c["port"] not in scan_ports:
             scan_ports = sorted(scan_ports + [c["port"]])

@@ -191,7 +191,7 @@ def main():
     if not targets:
         print(f"/expose-it {X.version()}: nothing to check: no address of ours is left NOT PROVEN")
         return
-    controls = SP.pick_controls(project, inv, targets)
+    controls = SP.pick_controls(project, inv, targets, opt.ports)
     for kind, given in (("public", opt.c_public), ("internal", opt.c_internal)):
         if given:
             ip_, port_ = ipport(given)

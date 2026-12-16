@@ -49,6 +49,26 @@ pc_ip() { python3 -I -c "import json,sys; print(((json.load(open(sys.argv[1])).g
   "$(ls -d "$H"/data/curated/scan-tier1-*/plan.json | tail -1)"; }
 python3 -I $S/scan_plan.py "$H" tier1 >/dev/null 2>&1
 check "a public control from EASM's host record (203.0.113.10:443)" [ "$(pc_ip)" = 203.0.113.10 ]
+# a newer sighting on a UDP-typical port (161, SNMP) never becomes the control: a TCP check there fails even when the
+# path is fine, and a failed control discards every result. The checked ports come first.
+python3 -I - "$H" "$PWD/$S" <<'PY' || fail=1
+import glob, json, sys
+p, sd = sys.argv[1], sys.argv[2]
+sys.path.insert(0, sd)
+f = sorted(glob.glob(f"{p}/data/raw/*/easm_hosts.json"))[-1]
+d = json.load(open(f)); svc = d["result"]["web.example.com"]["asset"]["services"]
+newer = svc[0]["portStateSeen"][:10] + "T23:59:59Z"
+svc += [dict(svc[0], port=161, portStateSeen=newer, lastSeen=newer), dict(svc[0], port=8443, portStateSeen=newer, lastSeen=newer)]
+json.dump(d, open(f, "w"))
+import scan_plan as SP
+inv = json.load(open(f"{p}/data/derived/inventory.json"))
+tg = {"203.0.113.20": ["gone.example.com"]}
+c1 = SP.pick_controls(p, inv, tg, [443, 80])["public"]["port"]
+c2 = SP.pick_controls(p, inv, tg, [22])["public"]["port"]
+ok = c1 == 443 and c2 == 8443
+print(("ok   " if ok else "FAIL ") + "the control prefers a checked port (443) and never a UDP-typical one (161)" + ("" if ok else f" (got {c1}, {c2})"))
+sys.exit(0 if ok else 1)
+PY
 
 # ---- the reader: tier 1 (SYN only), then tier 2 (service, scripts) on what tier 1 found open -------------------------
 xml="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['xml'])" "$plan")"

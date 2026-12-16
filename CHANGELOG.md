@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2 -- 2026-12-16
+
+Found planning the three-domain run's availability check: the public control was on a UDP-typical port -- the newest
+open service EASM saw, but one that answers over UDP. A TCP check there would fail on a sound path, and a failed control
+discards every result.
+
+- The public control comes from a port being checked when one exists (it then vouches for that very port from this
+  vantage), else another port; never a UDP-typical one (SNMP, IKE, NTP, OpenVPN, SIP and the like). check.py passes its
+  ports; the nmap planner passes its tier's.
+- scanning.md says so; tests/test-scan.sh holds it.
+
 ## 1.4.1 -- 2026-12-16
 
 Found in the first three-domain run: with the certificate's own name asked too, the applications name it directly, and
