@@ -50,7 +50,12 @@ def blocks(inv):
     c.append(f"| ALIVE, OS NOT PROVEN | {sum(1 for r in alive if r['os']['value'] == 'NOT PROVEN'):,} |")
     c.append(f"| ALIVE, hostname NOT PROVEN | {sum(1 for r in alive if r['hostname']['value'] == 'NOT PROVEN'):,} |")
     c.append(f"| Managed devices that connected (distinct, {W} days) | {len({d['device'] for r in R for d in r['accessed'].get('devices', [])}):,} |")
-    c.append(f"| Users who signed in (distinct, {W} days) | {len({u['user'] for r in R for u in r['accessed'].get('users', [])}):,} |")
+    cov = inv.get("coverage", {})
+    c.append(f"| Names an Entra application names | {cov.get('entra_names', 0):,} |")
+    users = len({u['user'] for r in R for u in r['accessed'].get('users', [])})
+    c.append(f"| Users who signed in (distinct, {W} days) | "
+             + (f"{users:,}" if cov.get("entra_names") and cov.get("entra_workspaces") else
+                "not searched (sign-ins are searched only through an application that names a host)") + " |")
     c.append(f"| Zone names outside the asked range (not checked) | {inv.get('zone_outside_range', 0):,} |")
     c.append(f"| Gaps | {len(inv['gaps']):,} |")
     out["counts"] = c
@@ -84,9 +89,12 @@ def blocks(inv):
         if s == "ALIVE":
             f += ["| Name | Addresses | Internal / external | IIS | OS | Hostname | Evidence (where to look) |", "|---|---|---|---|---|---|---|"]
             for r in by[s]:
-                evid = "; ".join(f"{e['fact']}" + (f", {e['seen']}" if e.get("seen") else "") + f" [{e['where']}]"
-                                 for e in r["state"]["evidence"] + r["exposure"].get("evidence", []) + r["iis"].get("evidence", [])
-                                 + r["os"].get("evidence", []) if e["source"] != "DNS")
+                items = []   # each fact once, even when it backs both the state and the exposure
+                for e in r["state"]["evidence"] + r["exposure"].get("evidence", []) + r["iis"].get("evidence", []) + r["os"].get("evidence", []):
+                    t = f"{e['fact']}" + (f", {e['seen']}" if e.get("seen") and e["seen"] not in e["fact"] else "") + f" [{e['where']}]"
+                    if e["source"] != "DNS" and t not in items:
+                        items.append(t)
+                evid = "; ".join(items)
                 f.append("| " + " | ".join(cell(v) for v in (
                     r["name"], ", ".join(f"{i['ip']} ({i['scope']})" for i in r["ips"]),
                     f"{r['exposure']['value']}: {r['exposure'].get('reason', '')}", r["iis"]["value"],

@@ -20,7 +20,8 @@ The window is the config's `window_days` (default 30; Defender keeps 30 days, so
    - the port check found a port open (SYN-ACK), on an address the check can vouch for (scanning.md);
    - a managed device's connection to one of its addresses, or to its name, succeeded (Defender, ConnectionSuccess);
    - a Defender device held one of its addresses;
-   - a user signed in successfully to an Entra application whose URL is this name.
+   - a user signed in successfully to an Entra application whose URL is this name, or a name on a certificate Defender
+     EASM saw on this host inside the window.
 5. **DANGLING (address)**: every address is ours (private, or inside an EASM-confirmed block), none is a third party's,
    the port check (the availability check, or an nmap tier 1) covered every one of them with its control answering for
    that kind of address every time it was checked, nothing was open, nothing refused the connection, and nothing above
@@ -66,6 +67,9 @@ the address not matched, is listed as such and never used for OS or IIS.
   the accounts that made them, the ports, the count and first and last. An address shared by several names credits
   each of them, and says it is shared.
 - **Inbound**: for a host Defender watches, the source addresses whose connections it accepted.
-- **Users**: successful Entra sign-ins (ResultType 0) to an application whose URL is the name, per workspace, never
-  added across workspaces (they can hold the same sign-in).
+- **Users**: successful Entra sign-ins (ResultType 0) to an application whose URL is the name -- or a name on a
+  certificate Defender EASM saw on the host inside the window, said so -- per workspace, never added across workspaces
+  (they can hold the same sign-in). Sign-ins are searched only through such an application: when no application names
+  a host, its users are "not searched", never 0.
+- **Counting connections**: a connection matched by name to an address already counted is the same event, counted once.
 - Not seen, and said so every time: unmanaged devices, outside sources, and anything an application logs itself.

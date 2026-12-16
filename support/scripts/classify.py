@@ -190,8 +190,10 @@ def main():
     app_hosts = {}   # host -> [(appId, displayName, via)]
     if apps_ok:
         for app_id, m in R.matched["result"].items():
+            cn = m.get("cert_names") or []
             for h in m["hosts"]:
-                app_hosts.setdefault(h, []).append((app_id, m.get("displayName"), ", ".join(m.get("via", []))))
+                app_hosts.setdefault(h, []).append((app_id, m.get("displayName"), ", ".join(m.get("via", []))
+                                                    + (f" (by {', '.join(cn)}, a name on the host's certificate)" if cn else "")))
     signin_rows = {}  # appId -> [(workspace, row)]
     for wsn, rec in R.signins.items():
         if ok(rec):
@@ -376,11 +378,13 @@ def main():
                 d["events"] += r.get("Events") or 0
                 d["first"], d["last"] = min(d["first"], r["First"]), max(d["last"], r["Last"])
                 d["via"].add(f"address {ip['ip']}" + (f" (shared by {ip['shared_with'] + 1} names)" if ip["shared_with"] else ""))
+        counted = {ip["ip"] for ip in ips} if def_ok.get("def_reached_by_ip") else set()
         for r in reach_nm.get(name, []):
             d = devices.setdefault(r["DeviceName"], {"device": r["DeviceName"], "accounts": set(), "ports": set(), "events": 0, "first": r["First"], "last": r["Last"], "via": set()})
             d["accounts"] |= {a for a in (r.get("Accounts") or []) if a}
             d["ports"] |= set(r.get("Ports") or [])
-            d["events"] += r.get("Events") or 0
+            if r.get("RemoteIP") not in counted:   # a connection by name to an address already counted is the same event
+                d["events"] += r.get("Events") or 0
             d["first"], d["last"] = min(d["first"], r["First"]), max(d["last"], r["Last"])
             d["via"].add("host name")
         devices = [dict(v, accounts=sorted(v["accounts"]), ports=sorted(v["ports"]), via=sorted(v["via"]), first=v["first"][:10], last=v["last"][:10])
@@ -563,9 +567,10 @@ def main():
                 rec["exposure"] = {"value": "EXTERNAL", "reason": f"Defender EASM saw a service open from the internet within {W} days", "evidence": svc_ext}
             elif all(ip["scope"] == "foreign" for ip in ips if "public" in ip["views"]):
                 holders = sorted({a.get("holder") or "?" for ip in ips for a in (ip.get("owner") or {}).get("asns", [])})
-                rec["exposure"] = {"value": NP, "reason": "in public DNS on a third party's addresses"
-                                   + (f" ({', '.join(holders)})" if holders else "") + ": Defender EASM does not scan them and this "
-                                   "skill never does", "evidence": dns_ev}
+                rec["exposure"] = {"value": NP, "reason": "in public DNS on addresses outside our confirmed blocks"
+                                   + (f" (routed by {', '.join(holders)})" if holders else "") + ": this skill never checks them, and "
+                                   + (f"Defender EASM saw no open service on them in {W} days" if ok(R.hosts) else "Defender EASM was not read"),
+                                   "evidence": dns_ev}
             else:
                 rec["exposure"] = {"value": NP, "reason": f"in public DNS, but Defender EASM saw no open service in {W} days"
                                    + ("" if ok(R.hosts) else " (EASM not read)"), "evidence": dns_ev}
@@ -639,12 +644,15 @@ def main():
                 "tier1": len(addrs(R.nmap["tier1"], False)), "tier2": len(addrs(R.nmap["tier2"], False))}
     dev_all = {d["device"] for r in out for d in r["accessed"]["devices"]}
     usr_all = {u["user"] for r in out for u in r["accessed"]["users"]}
+    n_app = sum(1 for r in resolving if app_hosts.get(r["name"]))   # sign-ins are searched only through an application
+    rec_ws = any(ok(v) for v in R.signins.values())
     inv = {"version": X.version(), "made": now.isoformat(timespec="seconds"), "window_days": W, "zone_label": zone_label,
            "asked": (X.load_json(project, "data/curated/names.json") or {}).get("asked", []),
            "zone_outside_range": len((X.load_json(project, "data/curated/names.json") or {}).get("zone_outside_range", [])),
            "easm_workspace": wname, "internal_resolver": int_server, "gaps": gaps,
            "coverage": {"public_dns": pub is not None, "internal_dns": intr is not None, "easm": ok(R.hosts), "easm_blocks": len(blocks),
                         "defender": bool(defender_read), "entra_apps": apps_ok, "entra_workspaces": sorted(k for k, v in R.signins.items() if ok(v)),
+                        "entra_names": n_app,
                         "port_check": port_cov,
                         "route53": ok(R.r53), "owners": ok(R.owners)},
            "names": out}
@@ -660,7 +668,8 @@ def main():
         ("ALIVE running IIS", sum(1 for r in alive if r["iis"]["value"] == "YES"), True),
         ("ALIVE, IIS NOT PROVEN", sum(1 for r in alive if r["iis"]["value"] == NP), False),
         ("Managed devices that connected", len(dev_all), True),
-        ("Users who signed in", len(usr_all), True),
+        ("Names an Entra application names", n_app, True),
+        ("Users who signed in", len(usr_all) if n_app and rec_ws else "not searched", True),
         ("Window (days)", W, True),
         ("Gaps", len(gaps), True),
     ]

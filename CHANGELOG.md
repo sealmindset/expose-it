@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0 -- 2026-12-16
+
+Found by the independent fact-check of the first live report: the pair said "0 users signed in" to a live host,
+but no sign-in had been searched. Entra matched applications only by the queried name, and the applications name a
+different host -- the name on the live host's certificate.
+
+- entra_read.py also matches the exact names on certificates Defender EASM saw on each host inside the window, and
+  records which certificate name matched (cert_names).
+- A host no application names has its users "not searched", never 0: headline.json gains "Names an Entra application
+  names", "Users who signed in" reads "not searched" when none does, and the counts table says so.
+- A managed device's connection matched both by name and by address is counted once (the appendix had added both).
+- An ALIVE row's evidence shows each fact once, and no longer repeats a date the fact already gives.
+- A name on a third party's addresses is described as "outside our confirmed blocks ... this skill never checks them",
+  not as "Defender EASM does not scan them" (EASM does keep records for some).
+- tests/test-access.sh holds all five; states.md and sources.md say how users and connections are counted.
+
 ## 1.2.2 -- 2026-12-16
 
 Found building the first live report: the pair check failed every headline figure of 1,000 or more, because the
