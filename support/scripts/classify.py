@@ -190,8 +190,9 @@ def main():
     app_hosts = {}   # host -> [(appId, displayName, via)]
     if apps_ok:
         for app_id, m in R.matched["result"].items():
-            cn = m.get("cert_names") or []
             for h in m["hosts"]:
+                # 1.4.1 reads say per host; a 1.3.x read only listed the certificate names for the application
+                cn = (m["cert_hosts"].get(h) or []) if "cert_hosts" in m else (m.get("cert_names") or [])
                 app_hosts.setdefault(h, []).append((app_id, m.get("displayName"), ", ".join(m.get("via", []))
                                                     + (f" (by {', '.join(cn)}, a name on the host's certificate)" if cn else "")))
     signin_rows = {}  # appId -> [(workspace, row)]

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1 -- 2026-12-16
+
+Found in the first three-domain run: with the certificate's own name asked too, the applications name it directly, and
+the first host was still credited with their users through its certificate -- but its evidence no longer said so.
+
+- entra_read.py records per host which certificate names link it ("cert_hosts"), only for hosts no URL of the
+  application names directly ("direct_hosts"), across app registration and service principal URLs; classify.py says
+  "by <name>, a name on the host's certificate" for exactly those hosts. Reads from 1.3.x still classify as before.
+- The matching is a module-level function (add_match), tested in tests/test-access.sh.
+
 ## 1.4.0 -- 2026-12-16
 
 Rob: "We need to have more than one domain for example *.comfort.com, *.selectcomfort.com & *.sleepnumber.com" -- the

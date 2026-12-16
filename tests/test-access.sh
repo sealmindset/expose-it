@@ -33,6 +33,24 @@ print(("ok   " if ok else "FAIL ") + "certificate names: in-window, exact, not t
 sys.exit(0 if ok else 1)
 PY
 
+# ---- how an application links a host: by its own URL, or only through a certificate name --------------------------
+python3 -I - "$R/support/scripts" <<'PY' || fail=1
+import sys
+sys.path.insert(0, sys.argv[1])
+import entra_read as E
+names = {"gw.example.com", "gw.example.net"}
+certs = {"gw.example.net": {"gw.example.com"}}          # gw.example.com serves a certificate for gw.example.net
+m = {}
+E.add_match(m, "a1", "VPN", ["gw.example.net"], "app registration URLs", names, certs)
+r = m["a1"]
+ok1 = r["hosts"] == ["gw.example.com", "gw.example.net"] and r["cert_hosts"] == {"gw.example.com": ["gw.example.net"]}
+print(("ok   " if ok1 else "FAIL ") + "a host only the certificate links says so; the named host does not" + ("" if ok1 else f" ({r})"))
+E.add_match(m, "a1", "VPN", ["gw.example.com"], "service principal URLs", names, certs)
+ok2 = m["a1"]["cert_hosts"] == {}
+print(("ok   " if ok2 else "FAIL ") + "once another URL names that host directly, the certificate is no longer what links it" + ("" if ok2 else f" ({m['a1']})"))
+sys.exit(0 if ok1 and ok2 else 1)
+PY
+
 # ---- the fixture project, patched per case ----------------------------------------------------------------------
 mk() {  # <dir> <python patch body using patch(name, fn)>
   python3 -I tests/fixtures/make_project.py "$1" "$t/cfg.json" >/dev/null

@@ -9,7 +9,7 @@ name it:
   entra_sps_all         every service principal (matched on reply URLs, home page, login URL)
   entra_matched         the applications whose URL has one of the hosts as its host, or a name on a certificate Defender
                         EASM saw on that host inside the window (a host serving a certificate for
-                        vpn.example.com is reached by that name too); "cert_names" says which
+                        vpn.example.com is reached by that name too); "cert_hosts" says which hosts only a certificate name links
   entra_app_proxy       App Proxy applications (tag WindowsAzureActiveDirectoryOnPremApp) whose external or internal URL
                         does; reading onPremisesPublishing needs Application.Read.All or Directory.Read.All. Refused:
                         recorded, and hosts published only through App Proxy stay NOT ASSESSED for sign-ins
@@ -66,6 +66,30 @@ def cert_names(project, names, window_days, now=None):
     return out
 
 
+def add_match(matched, app_id, disp, found, via, names, certs):
+    """Record that application app_id names some of the hosts. found: the names its URLs carry; names: the hosts asked;
+    certs: {certificate name: {hosts}}. A host the URLs name is direct; a host only a certificate name links is kept in
+    cert_hosts with that name, so its evidence can say how it was reached."""
+    direct = {h for h in found if h in names}
+    by_cert = {}
+    for n in found:
+        for h in certs.get(n, ()):
+            by_cert.setdefault(h, set()).add(n)
+    hosts = direct | set(by_cert)
+    if not hosts:
+        return
+    m = matched.setdefault(app_id, {"displayName": disp, "hosts": [], "via": [], "cert_names": [], "cert_hosts": {},
+                                    "direct_hosts": []})
+    m["hosts"] = sorted(set(m["hosts"]) | hosts)
+    m["via"] = sorted(set(m["via"]) | {via})
+    m["cert_names"] = sorted(set(m["cert_names"]) | {n for ns in by_cert.values() for n in ns})
+    m["direct_hosts"] = sorted(set(m["direct_hosts"]) | direct)
+    for h, ns in by_cert.items():
+        m["cert_hosts"][h] = sorted(set(m["cert_hosts"].get(h, [])) | ns)
+    for h in m["direct_hosts"]:   # some URL names it: the certificate is not what links it
+        m["cert_hosts"].pop(h, None)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -87,12 +111,7 @@ def main():
     look = names | set(certs)
 
     def add(app_id, disp, found, via):
-        hosts = {h for h in found if h in names} | {h for n in found if n in certs for h in certs[n]}
-        if hosts:
-            m = matched.setdefault(app_id, {"displayName": disp, "hosts": [], "via": [], "cert_names": []})
-            m["hosts"] = sorted(set(m["hosts"]) | hosts)
-            m["via"] = sorted(set(m["via"]) | {via})
-            m["cert_names"] = sorted(set(m["cert_names"]) | {n for n in found if n in certs and n not in names})
+        add_match(matched, app_id, disp, found, via, names, certs)
 
     apps = C.graph_cached(od, "entra_apps_all", f"{G}/v1.0/applications?$select=id,appId,displayName,web,spa,identifierUris&$top=999")
     if apps is not None:
