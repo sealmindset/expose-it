@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.1 -- 2026-12-16
+
+Found in the three-domain run: Rob chose to skip the check of the addresses a VPN tunnel left without a
+control, and the gaps table did not show them -- it listed "Port check" only when no check had run at all.
+
+- A port check that ran but never reached some of our NOT PROVEN addresses is a gap: "which ports answer on N of our
+  address(es) left NOT PROVEN, which no port check reached", closed by a check from a vantage where its controls
+  answer on the same path. Addresses whose result was discarded keep their own gap and are not counted twice.
+- tests/test-access.sh holds it.
+
 ## 1.5.0 -- 2026-12-16
 
 Found starting the three-domain run's availability check with a split-tunnel VPN connected: one of our address

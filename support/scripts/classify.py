@@ -647,6 +647,14 @@ def main():
     usr_all = {u["user"] for r in out for u in r["accessed"]["users"]}
     n_app = sum(1 for r in resolving if app_hosts.get(r["name"]))   # sign-ins are searched only through an application
     rec_ws = any(ok(v) for v in R.signins.values())
+    # a port check that ran, but did not reach every address of ours still left NOT PROVEN, is a gap too
+    if R.nmap["tier1"]:
+        unreached = sorted({ip["ip"] for r in out if r["state"]["value"] == NP for ip in r["ips"]
+                            if ip["scope"] != "foreign" and ip["ip"] not in nm["tier1"] and ip["ip"] not in discarded})
+        if unreached:
+            gap("Port check", f"which ports answer on {len(unreached)} of our address(es) left NOT PROVEN, which no port check reached",
+                "an availability check (check.py) from a vantage where its controls answer on the same path as those addresses "
+                "(off the VPN, or with a control on the tunnel path)")
     inv = {"version": X.version(), "made": now.isoformat(timespec="seconds"), "window_days": W, "zone_label": zone_label,
            "asked": (X.load_json(project, "data/curated/names.json") or {}).get("asked", []),
            "zone_outside_range": len((X.load_json(project, "data/curated/names.json") or {}).get("zone_outside_range", [])),

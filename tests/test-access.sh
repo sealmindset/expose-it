@@ -125,4 +125,16 @@ f = p + "/data/curated/names.json"; n = json.load(open(f)); n["names"].append({"
 check "the counts block has a row per zone" bash -c "grep -q '^| example.com | 8 |' '$t/zones/technical.md' && grep -q '^| example.org | 1 | 1 |' '$t/zones/technical.md'"
 check "a zone's CAA record is shown" grep -q 'digicert.com' "$t/zones/technical.md"
 check "a zone with no CAA says any authority may issue" grep -q '^| example.org .*none (any authority may issue)' "$t/zones/technical.md"
+
+# a port check that ran but never reached one of our NOT PROVEN addresses leaves a gap that says how many
+mk "$t/partial" 'def add(d):
+    d["result"]["names"]["new.example.com"] = {"answered": True, "status": "NOERROR", "a": ["203.0.113.77"], "aaaa": [], "cname": []}
+patch("public", add)
+def addi(d):
+    d["result"]["names"]["new.example.com"] = {"answered": True, "status": "NXDOMAIN", "a": [], "aaaa": [], "cname": []}
+patch("internal", addi)
+import json
+f = p + "/data/curated/names.json"; n = json.load(open(f)); n["names"].append({"name": "new.example.com", "sources": ["list"]}); json.dump(n, open(f, "w"))' \
+  || { echo "FAIL build of the partial-check case"; fail=1; }
+check "an address no port check reached is a Port check gap" grep -q 'which ports answer on 1 of our address(es) left NOT PROVEN, which no port check reached' "$t/partial/appendix.md"
 exit $fail
