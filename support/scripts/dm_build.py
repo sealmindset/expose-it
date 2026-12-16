@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Draft the messages for the CSIRT channel from data/derived/inventory.json. Drafts only: never posted or sent.
+
+  python3 -I dm_build.py <project>
+
+One lead per message, in one of two forms (references/dm.md):
+  flag        <who or what> - <the fact>: <items>. <one line on what it means>. Should be triaged to answer <question>.
+  precaution  Also discovered - <thing> - <what it can do> - should be <step> as a precaution, in case <risk>.
+Leads, by area:
+  still leave us open   names in public DNS that point at our addresses where nothing answers (DANGLING); names that
+                        point at a domain-parking service (PARKED); internet-facing hosts running IIS (ALIVE, EXTERNAL,
+                        IIS YES); live hosts no Defender sensor watches
+  hygiene               names only in internal DNS that point where nothing answers
+The lead-in counts the messages by area from the same records; the counts are never typed. Plain text, no tables, no
+bold. Items: the name, then its address in brackets, with "and" before the last; past 8, "and N more (all in the
+appendix)". Writes dm.md (no messages: dm.md says so, and why).
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _expose as X  # noqa: E402
+
+CAP = 8
+
+
+def items(recs):
+    xs = [f"{r['name']} ({', '.join(i['ip'] for i in r['ips']) or 'no address'})" for r in recs[:CAP]]
+    more = len(recs) - CAP
+    if more > 0:
+        return ", ".join(xs) + f" and {more} more (all in the appendix)"
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
+def agree(n, one, many):
+    return one if n == 1 else many
+
+
+def zones(recs):
+    return ", ".join(sorted({r["name"].partition(".")[2] for r in recs}))
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    project = sys.argv[1]
+    inv = X.load_json(project, "data/derived/inventory.json")
+    if not inv:
+        sys.exit("expose-it: no data/derived/inventory.json (run classify.py)")
+    zone, W = inv["zone_label"], inv["window_days"]
+    R = inv["names"]
+    msgs = []   # (area, text)
+
+    dang_pub = [r for r in R if r["state"]["value"] == "DANGLING" and r["public_dns"] == "yes"]
+    if dang_pub:
+        msgs.append(("open", f"Also discovered - {plural(len(dang_pub), 'name', 'names')} under {zones(dang_pub)} still in public DNS "
+                             f"{agree(len(dang_pub), 'points', 'point')} at addresses where nothing answers - {items(dang_pub)} - should be removed from public DNS as a "
+                             "precaution, in case the address is reused or taken over and starts answering for our name."))
+    parked = [r for r in R if r["state"]["value"] == "PARKED"]
+    if parked:
+        msgs.append(("open", f"Also discovered - {plural(len(parked), 'name', 'names')} under {zones(parked)} "
+                             f"{agree(len(parked), 'points', 'point')} at a domain-parking service - "
+                             f"{items(parked)} - should be removed or pointed back at us as a precaution, in case the service "
+                             "shows ads, phishing or malware under our name."))
+    iis_ext = [r for r in R if r["state"]["value"] == "ALIVE" and r["exposure"]["value"] == "EXTERNAL" and r["iis"]["value"] == "YES"]
+    if iis_ext:
+        msgs.append(("open", f"{plural(len(iis_ext), 'internet-facing IIS host', 'internet-facing IIS hosts')} {agree(len(iis_ext), 'answers', 'answer')} under {zones(iis_ext)} - "
+                             f"Defender EASM saw {agree(len(iis_ext), 'it', 'them')} open from the internet in the last {W} days: {items(iis_ext)}. "
+                             f"Should be triaged to answer whether {agree(len(iis_ext), 'it', 'each one')} still needs to be on the internet and is patched."))
+    no_sensor = [r for r in R if r["state"]["value"] == "ALIVE" and r["accessed"].get("defender") == "read"
+                 and not any("Defender (device holding the address)" in h["source"] for h in r["hostname"].get("all", []))
+                 and any(i["scope"] in ("ours", "private") for i in r["ips"])]
+    if no_sensor:
+        msgs.append(("open", f"{plural(len(no_sensor), 'live host', 'live hosts')} under {zones(no_sensor)} on our own addresses "
+                             f"{agree(len(no_sensor), 'has', 'have')} no Defender sensor - {items(no_sensor)}. Something answers or is "
+                             f"used there, and nothing on {agree(len(no_sensor), 'it', 'them')} reports to us. Should be triaged to "
+                             f"answer who owns {agree(len(no_sensor), 'it', 'them')} and why {agree(len(no_sensor), 'it is', 'they are')} not onboarded."))
+    dang_int = [r for r in R if r["state"]["value"] == "DANGLING" and r["public_dns"] != "yes"]
+    if dang_int:
+        msgs.append(("hygiene", f"Also discovered - {plural(len(dang_int), 'name', 'names')} under {zones(dang_int)} only in internal DNS "
+                                f"{agree(len(dang_int), 'points', 'point')} at addresses where nothing answers - {items(dang_int)} - should be removed from internal DNS as a "
+                                "precaution, in case the address is handed to another machine that then answers for the old name."))
+    n_open = sum(1 for a, _ in msgs if a == "open")
+    n_hyg = sum(1 for a, _ in msgs if a == "hygiene")
+    L = ["# Messages for the CSIRT channel (drafts)", "",
+         f"**/expose-it {X.version()}.** Drafted by the build from the inventory of {inv['made'][:10]}; never posted or sent by the "
+         "skill. Each message raises one lead; the full answer is in the report pair.", ""]
+    if not msgs:
+        L += ["No message: no name is DANGLING or PARKED, no internet-facing host runs IIS, and every live host on our addresses "
+              "has a Defender sensor (where those were read; the report pair names what was not).", ""]
+    else:
+        parts = [plural(n_open, "that still leaves us open", "that still leave us open")] if n_open else []
+        parts += [plural(n_hyg, "that is hygiene", "that are hygiene")] if n_hyg else []
+        L += ["```", f"Found {plural(len(msgs), 'area', 'areas')} in the {zone} names that we should take a closer look into - "
+              + " and ".join(parts) + ". Each one below is a lead for the team that owns it.", "```", ""]
+        for i, (_, t) in enumerate(msgs, 1):
+            L += [f"## Message {i}", "", "```", t, "```", ""]
+    with open(os.path.join(project, "dm.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(L))
+    print(f"/expose-it {X.version()}: dm.md, {len(msgs)} draft message(s): {n_open} still leave us open, {n_hyg} hygiene")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,20 @@
+{
+ "_about": "Domain-parking and domain-sale services. A name is PARKED when one of its current addresses is announced by one of these ASNs or sits in one of these prefixes, when its CNAME ends in one of these suffixes, or when the page it serves has one of the title patterns (from the tier2 port check). Every entry carries the source that proves it; add an entry only with one. classify.py reads this file.",
+ "providers": [
+  {
+   "name": "Sedo (domain parking and sale)",
+   "asns": [47846],
+   "prefixes": ["64.190.62.0/23"],
+   "cname_suffixes": [],
+   "source": "RIPEstat as-overview AS47846: holder 'SEDO-AS SEDO GmbH', announced; RIPEstat prefix-overview 64.190.63.111: 64.190.62.0/23 announced by AS47846 (both read 2026-12-16, https://stat.ripe.net/)"
+  }
+ ],
+ "title_patterns": [
+  "this domain is for sale",
+  "this domain may be for sale",
+  "domain is parked",
+  "parked domain",
+  "buy this domain",
+  "domain parking"
+ ]
+}

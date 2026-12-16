@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The port check: the plan scans only our NOT PROVEN addresses, adds its controls, never a third party's address; the
+# reader parses nmap's XML, judges each control, and refuses what is not a finished nmap result. No scan is run.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+export EXPOSE_IT_CONFIG="$t/cfg.json"
+P="$t/p"; S=support/scripts
+python3 -I tests/fixtures/make_project.py "$P" "$t/cfg.json" >/dev/null
+python3 -I $S/classify.py "$P" >/dev/null
+fail=0
+check() { local name="$1"; shift; if "$@"; then echo "ok   $name"; else echo "FAIL $name"; fail=1; fi; }
+
+out="$(python3 -I $S/scan_plan.py "$P" tier1 2>&1)"
+plan="$(ls -d "$P"/data/curated/scan-tier1-*/plan.json | tail -1)"
+tg="$(dirname "$plan")/targets.txt"
+check "the plan prints the command for the person (sudo, never run here)" bash -c "printf '%s' \"\$1\" | grep -q '^! sudo nmap -sS -Pn -n -T2'" _ "$out"
+check "the plan prints a heads-up draft" bash -c "printf '%s' \"\$1\" | grep -q 'never sent by the skill'" _ "$out"
+check "targets: our NOT PROVEN private addresses" bash -c "grep -qx 10.1.2.3 '$tg' && grep -qx 10.1.2.4 '$tg'"
+check "targets: the internal control (the internal resolver)" grep -qx 10.0.0.53 "$tg"
+check "targets: never the third party's address" bash -c "! grep -q 198.51.100.7 '$tg'"
+check "targets: nothing already decided (web, gone)" bash -c "! grep -qE '203.0.113.(10|20)' '$tg'"
+check "the plan names the excluded third-party address and why" grep -q '"why": "foreign address: not ours to scan"' "$plan"
+check "tier 1 is marked stealthy" grep -q '"stealthy": true' "$plan"
+
+python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])); c['public_control']='198.51.100.7:443'; json.dump(c, open(sys.argv[1],'w'))" "$t/cfg.json"
+python3 -I -c "
+import json,sys
+p=sys.argv[1]+'/data/derived/inventory.json'; inv=json.load(open(p))
+for r in inv['names']:
+    if r['name']=='gone.example.com': r['state']['value']='NOT PROVEN'; r['iis']['value']='NOT PROVEN'
+json.dump(inv, open(p,'w'))" "$P"
+check "a public_control outside our blocks is refused" bash -c "! python3 -I $S/scan_plan.py '$P' tier1 >/dev/null 2>&1"
+python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])); c.pop('public_control'); json.dump(c, open(sys.argv[1],'w'))" "$t/cfg.json"
+
+# ---- the reader: tier 1 (SYN only), then tier 2 (service, scripts) on what tier 1 found open -------------------------
+xml="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['xml'])" "$plan")"
+hostx() { printf '<host><status state="up" reason="user-set"/><address addr="%s" addrtype="ipv4"/><ports><extraports state="filtered" count="%s"/>%s</ports></host>' "$@"; }
+openp() { printf '<port protocol="tcp" portid="%s"><state state="open" reason="syn-ack"/>%s</port>' "$1" "${2:-}"; }
+finish='<runstats><finished time="2" timestr="Wed Dec 16 13:05:00 2026" summary="test" exit="success"/></runstats></nmaprun>'
+head='<?xml version="1.0"?><nmaprun scanner="nmap" args="nmap (test)" start="1" startstr="Wed Dec 16 13:00:00 2026" version="7.95">'
+{ echo "$head"; hostx 10.0.0.53 34 "$(openp 53)"; hostx 10.1.2.3 34 "$(openp 80)"; hostx 10.1.2.4 35 ""; echo "$finish"; } > "$xml"
+out="$(python3 -I $S/scan_read.py "$P" "$xml" 2>&1)"
+check "tier 1: the reader judges the internal control as answered" bash -c "printf '%s' \"\$1\" | grep -q 'internal_reachable answered'" _ "$out"
+python3 -I $S/classify.py "$P" >/dev/null
+v() { python3 -I -c "import json,sys; r={x['name']:x for x in json.load(open(sys.argv[1]+'/data/derived/inventory.json'))['names']}[sys.argv[2]]; print(r[sys.argv[3]]['value'])" "$P" "$1" "$2"; }
+check "with the control answering, the silent private address is DANGLING" [ "$(v quiet.example.com state)" = DANGLING ]
+
+out="$(python3 -I $S/scan_plan.py "$P" tier2 2>&1)"
+plan2="$(ls -d "$P"/data/curated/scan-tier2-*/plan.json | tail -1)"
+check "tier 2 targets only what tier 1 found open, plus its control" bash -c "[ \"\$(sort '$(dirname "$plan2")/targets.txt' | tr '\n' ' ')\" = '10.0.0.53 10.1.2.3 ' ]"
+check "tier 2 carries the internal control too" grep -q '"internal"' "$plan2"
+check "tier 2 is marked NOT stealthy" grep -q '"stealthy": false' "$plan2"
+check "tier 2 runs service detection and the naming scripts" bash -c "printf '%s' \"\$1\" | grep -q -- '-sV --version-light -O --osscan-limit --script http-server-header'" _ "$out"
+xml2="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['xml'])" "$plan2")"
+ntlm='<script id="http-ntlm-info" output="..."><elem key="NetBIOS_Computer_Name">INTRA01</elem><elem key="DNS_Computer_Name">intra01.corp.example</elem><elem key="Product_Version">10.0.17763</elem></script>'
+svc='<service name="http" product="Microsoft IIS httpd" version="10.0" ostype="Windows"/><script id="http-server-header" output="Microsoft-IIS/10.0"/>'
+{ echo "$head"; hostx 10.0.0.53 0 "$(openp 53 '<service name="domain"/>')"; hostx 10.1.2.3 0 "$(openp 80 "$svc$ntlm")"; echo "$finish"; } > "$xml2"
+out="$(python3 -I $S/scan_read.py "$P" "$xml2" 2>&1)"
+check "tier 2: the reader judges its own internal control" bash -c "printf '%s' \"\$1\" | grep -q 'internal_reachable answered'" _ "$out"
+python3 -I $S/classify.py "$P" >/dev/null
+check "tier 2's IIS answer makes intranet IIS YES" [ "$(v intranet.example.com iis)" = YES ]
+check "the server's own NTLM name is a hostname" grep -q 'intra01.corp.example' "$P/data/derived/inventory.json"
+check "the NTLM build gives the OS" bash -c "[ \"\$(python3 -I -c \"import json; r={x['name']:x for x in json.load(open('$P/data/derived/inventory.json'))['names']}['intranet.example.com']; print(r['os']['value'])\")\" = 'Windows (build 10.0.17763)' ]"
+
+echo '<html>not nmap</html>' > "$t/bad.xml"
+check "a file that is not nmap's XML is refused" bash -c "! python3 -I $S/scan_read.py '$P' '$t/bad.xml' >/dev/null 2>&1"
+sed 's#<runstats>.*</runstats>##' "$xml" > "$(dirname "$xml")/tier9.xml"
+check "an unfinished scan (no runstats) is refused" bash -c "! python3 -I $S/scan_read.py '$P' '$(dirname "$xml")/tier9.xml' >/dev/null 2>&1"
+cp "$xml" "$t/outside.xml"
+check "an XML outside the project's data/raw is refused" bash -c "! python3 -I $S/scan_read.py '$P' '$t/outside.xml' >/dev/null 2>&1"
+exit $fail
