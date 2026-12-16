@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.0 -- 2026-12-16
+
+Found starting the three-domain run's availability check with a split-tunnel VPN connected: one of our address
+blocks went through the tunnel while another, and the blackhole, went out of the local
+network, and the one public control (on the tunnel) vouched for nothing on the other path. Asked whether to disconnect
+or check only one block, Rob: "Why can't both be true?" -- both can, with controls per path.
+
+- check.py groups the targets by the interface each leaves through and checks each group with controls on its own path:
+  the public and internal controls only when they leave the same way; the blackhole 192.0.2.1 when it does, else port 9
+  (discard) on that path's control address. Each path saves its own check result with its vantage ("path"); a path with
+  no never-used address on it is not checked and its addresses stay NOT PROVEN. A control named on the command line
+  must still be ours, whichever way it leaves.
+- scan_plan.py: pick_controls takes route_ok (a control must leave the same way as its targets); tier 2 merges every
+  port result, newest per address, since a check now writes one result per path.
+- tests/test-check.sh: every fixture target is on loopback (the test had reached real 10.x addresses through a VPN
+  tunnel on this Mac), and the path grouping is tested with routes faked: the local path gets its control and
+  blackhole; a tunnel path with no control is not checked; a control on the tunnel path vouches for it, with port 9 as
+  its blackhole.
+
 ## 1.4.2 -- 2026-12-16
 
 Found planning the three-domain run's availability check: the public control was on a UDP-typical port -- the newest

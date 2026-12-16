@@ -34,7 +34,12 @@ mk() {
   python3 -I - "$1" <<'PY'
 import glob, json, sys
 f = sorted(glob.glob(sys.argv[1] + "/data/raw/dns-*/internal.json"))[-1]
-d = json.load(open(f)); d["result"]["names"]["quiet.example.com"]["a"] = ["127.0.0.1"]; json.dump(d, open(f, "w"))
+d = json.load(open(f))
+for n in ("quiet.example.com", "intranet.example.com"):   # every target on loopback: the test never leaves this Mac
+    d["result"]["names"][n]["a"] = ["127.0.0.1"]
+json.dump(d, open(f, "w"))
+f = sorted(glob.glob(sys.argv[1] + "/data/raw/dns-*/controls.json"))[-1]
+d = json.load(open(f)); d["result"]["internal_server"] = "127.0.0.1"; json.dump(d, open(f, "w"))
 PY
   python3 -I $S/classify.py "$1" >/dev/null
 }
@@ -72,8 +77,33 @@ check "quiet: the evidence says what answered" has "$P" quiet.example.com state.
 check "quiet: IIS YES from the Server header" [ "$(v "$P" quiet.example.com iis.value)" = YES ]
 cp support/templates/technical.md "$P/technical.md"
 EXPOSE_IT="$PWD/support" python3 -I $S/inventory_build.py "$P" >/dev/null 2>&1
-check "the coverage table names the availability check, not a SYN scan" grep -q '^| Availability check (a connection, a TLS handshake naming the host and one HEAD; ports [0-9, ]*) | 2 addresses |' "$P/technical.md"
+check "the coverage table names the availability check, not a SYN scan" grep -q '^| Availability check (a connection, a TLS handshake naming the host and one HEAD; ports [0-9, ]*) | 1 addresses |' "$P/technical.md"
 check "the coverage table says nmap tier 2 did not run" grep -q '^| nmap tier 2 (service, OS, scripts) | not run |' "$P/technical.md"
+
+# ---- paths: a split VPN sends some targets through the tunnel; each path needs its own controls --------------------
+python3 -I - "$P" "$PWD/$S" <<'PY' || fail=1
+import sys
+sys.path.insert(0, sys.argv[2])
+import check as K, scan_plan as SP, _expose as X
+p = sys.argv[1]
+inv = X.load_json(p, "data/derived/inventory.json")
+routes = {"203.0.113.10": "en0", "203.0.113.20": "en0", "203.0.113.30": "utun5", "192.0.2.1": "en0"}
+K.route_of = lambda ip, cache: cache.setdefault(ip, {"interface": routes.get(ip, "en0"), "source_address": "192.0.2.99"})["interface"]
+SP.ours_blocks = lambda project: ["203.0.113.0/24"]
+opt = K.Opt([p])
+g = {x["interface"]: x for x in K.plan_groups(p, inv, opt, {"203.0.113.20": ["gone.example.com"], "203.0.113.30": ["far.example.com"]})}
+en, ut = g.get("en0"), g.get("utun5")
+ok1 = en and en["controls"].get("public", {}).get("ip") == "203.0.113.10" and en["blackhole"]["ip"] == "192.0.2.1"
+ok2 = ut and "public" not in ut["controls"] and ut["blackhole"] is None
+print(("ok   " if ok1 else "FAIL ") + "the local path gets a control and the blackhole on that path")
+print(("ok   " if ok2 else "FAIL ") + "the tunnel path, with no control of its own, is not checked (the local control vouches for nothing there)")
+routes["203.0.113.10"] = "utun5"
+g = {x["interface"]: x for x in K.plan_groups(p, inv, opt, {"203.0.113.20": ["gone.example.com"], "203.0.113.30": ["far.example.com"]})}
+ut = g["utun5"]
+ok3 = ut["controls"].get("public", {}).get("ip") == "203.0.113.10" and (ut["blackhole"]["ip"], ut["blackhole"]["port"]) == ("203.0.113.10", 9)
+print(("ok   " if ok3 else "FAIL ") + "a control on the tunnel path vouches for it; its blackhole is port 9 on that control (192.0.2.1 leaves another way)")
+sys.exit(0 if ok1 and ok2 and ok3 else 1)
+PY
 
 Q="$t/q"; mk "$Q"
 python3 -I $S/check.py "$Q" --ports "$CLOSED" --control-internal "127.0.0.1:$OPEN" "${fast[@]}" >/dev/null 2>&1

@@ -21,12 +21,18 @@ Timing: a few workers (default 4), each checking one address at a time, in rando
 addresses (default 2-8 s) and a longer random pause (default 20-60 s) after a random number of them (default every
 15-30). The traffic looks like what it is -- availability checks spread over minutes -- not a sweep.
 
-Controls (references/scanning.md), each checked at the start, the middle and the end:
+Paths: the targets are grouped by the interface this Mac sends them out of (a split VPN sends some through the tunnel
+and the rest out of the local network). Each path is checked on its own, with controls on that same path -- a control
+that leaves another way vouches for nothing here -- and saves its own data/raw/check-<stamp>/check.json. A path with no
+never-used address on it is not checked; its addresses stay NOT PROVEN.
+
+Controls (references/scanning.md), per path, each checked at the start, the middle and the end:
   public     one of ours known to answer (config public_control, else the newest open service Defender EASM saw on one
              of ours inside the window); every check of it must answer, or silence on a public address proves nothing
   internal   the internal resolver on TCP 53, when there are private targets; the same
   blackhole  192.0.2.1:443 (TEST-NET-1, never in use) must never answer: if it does, something between this Mac and the
-             addresses answers for everything (a proxy), and every result is discarded
+             addresses answers for everything (a proxy), and every result is discarded. When 192.0.2.1 leaves another
+             way than the path's targets, port 9 (discard) on the path's control address takes its place
 
 Writes data/raw/check-<stamp>/check.json (save() shape). classify.py reads it as a port check: the ports with their
 state, why, and what answered. Prints the heads-up draft for the security operations team first; never sends it.
@@ -178,6 +184,53 @@ def ipport(s):
     return ip, int(port)
 
 
+def route_of(ip, cache):
+    """The interface this Mac sends ip out of (the vantage for that address)."""
+    if ip not in cache:
+        cache[ip] = SP.vantage(ip)
+    return cache[ip].get("interface")
+
+
+def plan_groups(project, inv, opt, targets):
+    """Targets grouped by the interface they leave through (a split VPN sends some through the tunnel, the rest out of
+    the local network). Each group gets controls on its own path -- a control on another path vouches for nothing here
+    -- and a blackhole on its own path: 192.0.2.1 when it leaves the same way, else the public control's address on
+    port 9 (discard, never in use). A group with no blackhole on its path is not checked: an answer there could be
+    something in between answering for everything."""
+    rc = {}
+    by = {}
+    for ip in targets:
+        by.setdefault(route_of(ip, rc) or "unknown", []).append(ip)
+    by_ip = {}
+    for r in inv["names"]:
+        for ip in r["ips"]:
+            by_ip.setdefault(ip["ip"], []).append(r["name"])
+    bh_ip0, bh_port0 = ipport(opt.blackhole)
+    named = {k: dict(zip(("ip", "port"), ipport(v_)), why="named on the command line")
+             for k, v_ in (("public", opt.c_public), ("internal", opt.c_internal)) if v_}
+    SP.refuse_strays(project, {}, named, "check")   # a named control must be ours, whichever way it leaves
+    groups = []
+    for iface, ips in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        tg = {ip: targets[ip] for ip in ips}
+        controls = SP.pick_controls(project, inv, tg, opt.ports, route_ok=lambda ip, i=iface: route_of(ip, rc) == i)
+        for kind, c in named.items():
+            if route_of(c["ip"], rc) == iface:
+                controls[kind] = dict(c)
+        SP.refuse_strays(project, tg, controls, "check")
+        for c in controls.values():
+            c["host"] = sorted(by_ip.get(c["ip"], [c["ip"]]))[0]
+        if route_of(bh_ip0, rc) == iface:
+            bh = {"ip": bh_ip0, "port": bh_port0, "why": "never in use: must stay silent"}
+        elif controls:
+            k = "public" if "public" in controls else "internal"
+            bh = {"ip": controls[k]["ip"], "port": 9, "why": f"{opt.blackhole} leaves another way; port 9 (discard) on the "
+                  f"{k} control's address, on this path, is never in use: must stay silent"}
+        else:
+            bh = None
+        groups.append({"interface": iface, "targets": tg, "controls": controls, "blackhole": bh, "vantage": rc[ips[0]]})
+    return groups
+
+
 def main():
     a = sys.argv[1:]
     if not a or a[0].startswith("-"):
@@ -191,40 +244,38 @@ def main():
     if not targets:
         print(f"/expose-it {X.version()}: nothing to check: no address of ours is left NOT PROVEN")
         return
-    controls = SP.pick_controls(project, inv, targets, opt.ports)
-    for kind, given in (("public", opt.c_public), ("internal", opt.c_internal)):
-        if given:
-            ip_, port_ = ipport(given)
-            controls[kind] = {"ip": ip_, "port": port_, "why": "named on the command line"}
-    SP.refuse_strays(project, targets, controls, "check")
-    by_ip = {}
-    for r in inv["names"]:
-        for ip in r["ips"]:
-            by_ip.setdefault(ip["ip"], []).append(r["name"])
-    for c in controls.values():
-        c["host"] = sorted(by_ip.get(c["ip"], [c["ip"]]))[0]
-    bh_ip, bh_port = ipport(opt.blackhole)
-
-    order = list(targets)
-    RNG.shuffle(order)
+    groups = plan_groups(project, inv, opt, targets)
+    run = [g for g in groups if g["blackhole"]]
+    n_all = sum(len(g["targets"]) for g in run)
     per = len(opt.ports) * opt.timeout + sum(opt.gap) / 2
-    pauses = len(order) / max(1.0, sum(opt.every) / 2) * (sum(opt.pause) / 2)
-    est = round((len(order) * per + pauses) / opt.workers / 60) or 1
-    v = SP.vantage(order[0])
-    src = v.get("source_address") or "this Mac's address"
-    print(f"/expose-it {X.version()}: availability check of {len(order)} of our addresses, ports {', '.join(map(str, opt.ports))}; "
+    est = 0
+    for g in run:
+        pauses = len(g["targets"]) / max(1.0, sum(opt.every) / 2) * (sum(opt.pause) / 2)
+        est += (len(g["targets"]) * per + pauses) / opt.workers / 60
+    est = round(est) or 1
+    print(f"/expose-it {X.version()}: availability check of {n_all} of our addresses, ports {', '.join(map(str, opt.ports))}; "
           f"{opt.workers} at a time, random order, {opt.gap[0]:g}-{opt.gap[1]:g} s apart, a {opt.pause[0]:g}-{opt.pause[1]:g} s pause "
-          f"every {opt.every[0]:g}-{opt.every[1]:g}; up to ~{est} min; {len(excluded)} third-party address(es) never touched")
-    print(f"vantage: leaves through {v.get('interface')} ({src}) via {v.get('gateway')}; the controls decide what the result can prove")
-    for k, c in controls.items():
-        print(f"control ({k}): {c['ip']}:{c['port']} - {c['why']}")
-    print(f"control (blackhole): {bh_ip}:{bh_port} - never in use: must stay silent, or something in between answers for everything")
-    if any(X.ip_scope(ip, []) != "private" for ip in order) and "public" not in controls:
-        print("NOTE: no public control: an answer still counts, but silence on a public address will prove nothing (it stays NOT PROVEN)")
-    if any(X.ip_scope(ip, []) == "private" for ip in order) and "internal" not in controls:
-        print("WARNING: private targets but no internal control: results for private addresses will be discarded")
-    heads = (f"Heads-up - running availability checks from my Mac {v.get('host')} (local address {src}; you may see it as my VPN or "
-             f"Zscaler address) against {len(order)} of our own addresses on port(s) {', '.join(map(str, opt.ports))}: a normal connection, "
+          f"every {opt.every[0]:g}-{opt.every[1]:g}; up to ~{est} min; {len(excluded)} third-party address(es) never touched"
+          + (f"; {len(groups)} paths, each with its own controls" if len(groups) > 1 else ""))
+    for g in groups:
+        v = g["vantage"]
+        print(f"vantage{' (' + str(len(g['targets'])) + ' addresses)' if len(groups) > 1 else ''}: leaves through {v.get('interface')} "
+              f"({v.get('source_address') or 'this Mac' + chr(39) + 's address'}) via {v.get('gateway')}; the controls decide what the result can prove")
+        for k, c in g["controls"].items():
+            print(f"  control ({k}): {c['ip']}:{c['port']} - {c['why']}")
+        if g["blackhole"]:
+            print(f"  control (blackhole): {g['blackhole']['ip']}:{g['blackhole']['port']} - {g['blackhole']['why']}")
+        else:
+            print(f"  NOT CHECKED: no never-used address leaves through {g['interface']} (no control on that path to borrow "
+                  "port 9 from), so an answer there could be something in between: these addresses stay NOT PROVEN")
+        if g["blackhole"] and any(X.ip_scope(ip, []) != "private" for ip in g["targets"]) and "public" not in g["controls"]:
+            print("  NOTE: no public control on this path: an answer still counts, but silence on a public address proves nothing")
+        if any(X.ip_scope(ip, []) == "private" for ip in g["targets"]) and "internal" not in g["controls"]:
+            print("  WARNING: private targets but no internal control on this path: their results will be discarded")
+    v0 = groups[0]["vantage"]
+    srcs = ", ".join(sorted({g["vantage"].get("source_address") or "?" for g in run})) or "?"
+    heads = (f"Heads-up - running availability checks from my Mac {v0.get('host')} (local address {srcs}; you may see it as my VPN or "
+             f"Zscaler address) against {n_all} of our own addresses on port(s) {', '.join(map(str, opt.ports))}: a normal connection, "
              f"a TLS handshake and one HTTP HEAD request each, user agent \"{opt.ua}\", {opt.workers} at a time with random "
              f"gaps, starting <time>, for up to {est} minute(s) - it is part of a check of which {inv['zone_label']} names are still in "
              "use, and nothing is changed on any host.")
@@ -232,7 +283,19 @@ def main():
     if opt.dry:
         print("\n--dry-run: nothing was checked")
         return
+    for i, g in enumerate(run):
+        if i:
+            time.sleep(1.1)   # each path saves its own check-<stamp>: never two in the same second
+        if len(run) > 1:
+            print(f"--- path {i + 1} of {len(run)}: {len(g['targets'])} addresses through {g['interface']}", flush=True)
+        run_group(project, opt, g, excluded, why)
 
+
+def run_group(project, opt, g, excluded, why):
+    targets, controls, v = g["targets"], g["controls"], g["vantage"]
+    bh_ip, bh_port = g["blackhole"]["ip"], g["blackhole"]["port"]
+    order = list(targets)
+    RNG.shuffle(order)
     lock = threading.Lock()
     results, checks = {}, {k: [] for k in controls}
     checks["blackhole"] = []
@@ -311,9 +374,10 @@ def main():
     res = {"scan": {"kind": "check", "args": f"expose-it availability check: ports {','.join(map(str, opt.ports))}, TCP connect, "
                     f"TLS handshake with the host name, one HTTP HEAD; user agent {opt.ua}", "start": start, "end": end,
                     "nmap": None, "exit": exit_, "summary": f"{len(hosts)} of {len(order)} addresses checked"},
-           "hosts": hosts, "controls": dict(controls, blackhole={"ip": bh_ip, "port": bh_port, "why": "never in use: must stay silent"}),
+           "hosts": hosts, "controls": dict(controls, blackhole={"ip": bh_ip, "port": bh_port, "why": g["blackhole"]["why"]}),
            "control_checks": checks, "vantage_checks": vc, "vantage": v,
            "control_ips": sorted(({c["ip"] for c in controls.values()} | {bh_ip}) - set(targets)),   # a target keeps its own result
+           "path": {"interface": g["interface"], "why": "the controls and the blackhole leave this Mac the same way as these targets"},
            "timing": {"workers": opt.workers, "gap_s": opt.gap, "pause_s": opt.pause, "every": opt.every, "timeout_s": opt.timeout,
                       "order": "random"}, "excluded": excluded, "open_questions": {ip: sorted(q) for ip, q in why.items()}}
     od = X.outdir(project, "check")

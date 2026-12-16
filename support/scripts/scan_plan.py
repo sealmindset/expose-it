@@ -97,18 +97,20 @@ def ours_blocks(project):
 UDP_LIKE = {53, 67, 68, 69, 123, 137, 138, 161, 162, 500, 514, 520, 1194, 1701, 1812, 1813, 1900, 4500, 5060, 5353, 11211}
 
 
-def pick_controls(project, inv, targets, ports=None):
+def pick_controls(project, inv, targets, ports=None, route_ok=None):
     """Addresses whose answer is known, so a result can prove something (references/scanning.md). Internal: the
     internal resolver on TCP 53. Public: `public_control` in the config, else an open service Defender EASM saw on one
     of ours inside the window -- its address records, and its host records mapped to the host's public addresses (the
     same sightings classify.py counts for EXTERNAL) -- on one of the ports being checked when there is one (the control
     then vouches for that very port from here), else on another port that answers over TCP; newest first. A control
-    may also be a target."""
+    may also be a target. route_ok(ip): when given, only a control that leaves this Mac the same way as the targets
+    (the same interface) can vouch for them."""
+    same = route_ok or (lambda ip: True)
     controls = {}
     if any(X.ip_scope(ip, []) == "private" for ip in targets):
         dns_c = X.read(X.latest(project, "dns"), "controls")
         srv = (dns_c or {}).get("result", {}).get("internal_server") if dns_c else None
-        if srv:
+        if srv and same(srv):
             controls["internal"] = {"ip": srv, "port": 53, "why": "the internal resolver: answers on TCP 53 when this Mac can reach internal addresses"}
     if any(X.ip_scope(ip, []) != "private" for ip in targets):
         eips = X.read(X.latest(project, "easm"), "easm_ips")
@@ -119,7 +121,8 @@ def pick_controls(project, inv, targets, ports=None):
             ip_, _, port_ = pc.rpartition(":")
             if X.ip_scope(ip_, blocks) != "ours" or not port_.isdigit():
                 sys.exit(f"expose-it: public_control {pc} is not ip:port inside one of our EASM-confirmed blocks. Nothing was written.")
-            controls["public"] = {"ip": ip_, "port": int(port_), "why": "named in the config (public_control)"}
+            if same(ip_):
+                controls["public"] = {"ip": ip_, "port": int(port_), "why": "named in the config (public_control)"}
             return controls
 
         def open_svcs(asset):
@@ -138,7 +141,7 @@ def pick_controls(project, inv, targets, ports=None):
         want = set(ports or [])
         cands = [c_ for c_ in cands if c_[2] not in UDP_LIKE]
         for seen, ip, port, why_ in sorted(cands, key=lambda c_: (c_[2] in want, c_[0]), reverse=True):
-            if X.ip_scope(ip, blocks) == "ours":   # a control is checked too: ours only
+            if X.ip_scope(ip, blocks) == "ours" and same(ip):   # a control is checked too: ours only, on the targets' path
                 controls["public"] = {"ip": ip, "port": port, "why": why_}
                 break
     return controls
@@ -152,11 +155,17 @@ def refuse_strays(project, targets, controls, what="scan"):
         sys.exit(f"expose-it: refusing to plan a {what} of {len(stray)} address(es) outside our space ({', '.join(stray[:5])}). Nothing was written.")
 
 
-def newest_port_read(project):
-    """The newest port result: an nmap tier1 read or an availability check (check.py), by its stamp."""
+def port_reads(project):
+    """Every port result -- nmap tier1 reads and availability checks (check.py; one per path) -- oldest first, by stamp."""
     reads = glob.glob(os.path.join(project, "data", "raw", "nmap-*", "tier1.json")) + \
         glob.glob(os.path.join(project, "data", "raw", "check-*", "check.json"))
-    return sorted(reads, key=lambda p: os.path.basename(os.path.dirname(p)).split("-", 1)[1])[-1] if reads else None
+    return sorted(reads, key=lambda p: os.path.basename(os.path.dirname(p)).split("-", 1)[1])
+
+
+def newest_port_read(project):
+    """The newest port result, by its stamp."""
+    reads = port_reads(project)
+    return reads[-1] if reads else None
 
 
 def main():
@@ -173,12 +182,15 @@ def main():
     targets, excluded, why = pick_targets(inv)
     scan_ports = ports
     if tier == "tier2":
-        rp = newest_port_read(project)
-        if not rp:
+        reads = port_reads(project)
+        if not reads:
             sys.exit("expose-it: no tier1 or availability-check result yet: tier2 looks only at what one found open")
-        with open(rp, encoding="utf-8") as f:
-            t1 = json.load(f)["result"]
-        open_ports = {h["address"]: sorted({p["port"] for p in h["ports"] if p["state"] == "open"}) for h in t1["hosts"]}
+        open_ports = {}   # the newest result of each address wins (a check runs one result per path)
+        for rp in reads:
+            with open(rp, encoding="utf-8") as f:
+                t1 = json.load(f)["result"]
+            for h in t1["hosts"]:
+                open_ports[h["address"]] = sorted({p["port"] for p in h["ports"] if p["state"] == "open"})
         targets = {ip: n for ip, n in targets.items() if open_ports.get(ip)}
         scan_ports = sorted({p for ip in targets for p in open_ports[ip]})
     controls = pick_controls(project, inv, targets, scan_ports)   # both tiers carry their own controls: each scan vouches for itself

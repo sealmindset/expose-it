@@ -53,6 +53,13 @@ for it. check.py checks its controls at the start, the middle and the end, and a
 | Internal: the internal resolver, TCP 53 | there are private targets | private results count | private results are discarded |
 | Public: `public_control` (ip:port) in the config, else an open service Defender EASM saw on one of ours inside the window (its address record, or a host record mapped to the host's public address): on a port being checked when there is one, else another; never a port that usually answers over UDP (161, 500, 123, 1194, 5060 and the like: EASM does not say which protocol, and a TCP check there fails on a sound path); newest first. A control may also be a target: its own result is kept | there are public targets and one exists | silence on a public address can make it DANGLING | public results are discarded |
 | (no public control) | none exists | an open port still counts as ALIVE | silence proves nothing: NOT PROVEN |
+
+**Paths.** A control vouches only for the way it leaves this Mac. With a split VPN, some of our addresses go through the
+tunnel and the rest out of the local network: check.py groups the targets by interface and checks each group with
+controls on its own path (the public and internal controls only if they leave the same way; the blackhole 192.0.2.1 if
+it does, else port 9 on that path's control). Each path saves its own result with its vantage; a path with no
+never-used address on it is not checked. A result through the VPN tunnel says what answers from inside the VPN, not
+what the internet sees; Defender EASM still decides exposure.
 | Blackhole: 192.0.2.1:443 (TEST-NET-1, never in use), check.py only | always | it stays silent | it answered: something in between answers for everything; every result is discarded |
 | Proxy check, nmap only | always | | an address where 80% or more of 10+ checked ports answer is discarded |
 
