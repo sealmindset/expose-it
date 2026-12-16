@@ -63,6 +63,19 @@ def ranges(names):
     return out + sorted(other)
 
 
+def users_cell(a):
+    """Users who signed in, or why none were looked for: sign-ins are searched only through an application that names
+    the host, so a host no application names is "not searched", never 0."""
+    ent = a.get("entra") or ""
+    if ent == "n/a":   # NO RECORD: nothing to look for
+        return "n/a"
+    if ent == "no Entra application names this host":
+        return "not searched"
+    if ent.startswith("NOT ASSESSED"):
+        return "not assessed"
+    return len({u["user"] for u in a.get("users", [])})
+
+
 def row(r, inv):
     a = r["accessed"]
     return {
@@ -76,7 +89,7 @@ def row(r, inv):
         "other_hostnames": "; ".join(f"{h['value']} ({h['source']})" for h in r["hostname"].get("all", [])[1:]),
         "devices_connected": len(a.get("devices", [])), "devices": "; ".join(d["device"] for d in a.get("devices", [])),
         "accounts_on_devices": "; ".join(sorted({x for d in a.get("devices", []) for x in d.get("accounts", [])})),
-        "users_signed_in": len({u["user"] for u in a.get("users", [])}),
+        "users_signed_in": users_cell(a),
         "users": "; ".join(sorted({u["user"] for u in a.get("users", [])})),
         "defender": a.get("defender", "n/a"), "entra": a.get("entra", "n/a"),
         "evidence": " | ".join(f"{e['source']}: {e['fact']}" + (f" ({e['seen']})" if e.get("seen") else "") for e in r["state"]["evidence"]),
@@ -170,7 +183,10 @@ def main():
     A += ["## Gaps and the access that closes each", "", "| Source | Not read | Closes it |", "|---|---|---|"]
     A += ["| " + " | ".join(cell(v) for v in (g["source"], g["not_read"], g["closes_it"])) + " |" for g in inv["gaps"]]
     A += ["", "## What this appendix leaves out", "",
-          "- Accounts beyond the first 20 per device, and source addresses beyond the first 20 per host (inventory.csv carries every account).",
+          "- Accounts beyond the first 20 per device (the Defender query itself keeps at most 20 per device and address; "
+          "inventory.csv lists every one it kept).",
+          "- Sign-in source addresses: the saved sign-in reads keep up to 20 per user and application; they are not shown here.",
+          "- Inbound source addresses beyond the first 20 per host with a Defender sensor.",
           "- Devices that only looked a name up in DNS: a lookup is not an access.",
           f"- {inv.get('zone_outside_range', 0):,} names Defender EASM holds in the same zone that fall outside the asked range: not checked.",
           "- The evidence behind each verdict: it is in the technical companion and in inventory.csv (column evidence).", ""]

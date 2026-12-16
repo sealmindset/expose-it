@@ -158,7 +158,7 @@ def main():
         gap("Port check", "which ports answer on our addresses that the passive reads left NOT PROVEN",
             "availability checks from this Mac (check.py: a connection, a TLS handshake and one HEAD per address; no root)")
     gap("Unmanaged and outside sources", "access from devices without Defender and from the internet",
-        "the hosts' web server logs (W3CIISLog) or the firewall's logs (CommonSecurityLog) collected into a workspace")
+        "the hosts' web server logs (W3CIISLog) or the firewall's logs (CommonSecurityLog), collected into a workspace by the team that runs it")
 
     # ---- indexes over the reads ----------------------------------------------------------------------------------
     holder = {}      # ip -> [device rows from DeviceNetworkInfo]
@@ -608,7 +608,7 @@ def main():
         need = []
         if foreign:
             need.append(f"{len(foreign)} third-party address(es), never scanned by this skill"
-                        + (f" (owner {', '.join(sorted({a.get('holder') or '?' for ip in foreign for a in (ip.get('owner') or {}).get('asns', [])}))})"
+                        + (f" (routed by {', '.join(sorted({a.get('holder') or '?' for ip in foreign for a in (ip.get('owner') or {}).get('asns', [])}))})"
                            if any(ip.get("owner") for ip in foreign) else ""))
         for ip in refused:
             cl = [str(p["port"]) for p in nm["tier1"][ip["ip"]][1]["ports"] if p["state"] == "closed"]

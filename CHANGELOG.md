@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.1 -- 2026-12-16
+
+Found by the second independent fact-check of the first live report.
+
+- inventory.csv and inventory.md say "not searched" for users where no Entra application names the host (1.3.0 fixed
+  only the headline and the counts table), "not assessed" where the application lists were not read, and "n/a" for a
+  name with no record -- never a bare 0.
+- The gap for unmanaged and outside sources names who collects the logs (the team that runs the workspace).
+- A name on a third party's addresses names who routes them ("routed by"), not an "owner": the routing holder is not
+  the address's registrant.
+- The appendix's list of what it leaves out is accurate: sign-in source addresses are not shown, and the Defender query
+  keeps at most 20 accounts per device and address.
+- tests/test-access.sh holds the first three.
+
 ## 1.3.0 -- 2026-12-16
 
 Found by the independent fact-check of the first live report: the pair said "0 users signed in" to a live host,

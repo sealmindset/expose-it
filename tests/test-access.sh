@@ -69,6 +69,13 @@ patch("entra_signins_WS", lambda d: (d.__setitem__("result", []), d["request"]._
 check "no application names a host: 0 names counted" [ "$(head_of "$t/noapp" 'Names an Entra application names')" = 0 ]
 check "and users who signed in reads 'not searched', not 0" [ "$(head_of "$t/noapp" 'Users who signed in')" = "not searched" ]
 check "the counts table says not searched" grep -q '| Users who signed in (distinct, 30 days) | not searched' "$t/noapp/technical.md"
+csv_users() { python3 -I -c "import csv,sys; print({r['name']: r['users_signed_in'] for r in csv.DictReader(open(sys.argv[1]+'/inventory.csv'))}[sys.argv[2]])" "$1" "$2"; }
+check "inventory.csv says not searched for a host no application names" [ "$(csv_users "$t/noapp" web.example.com)" = "not searched" ]
+check "and n/a for a name with no record" [ "$(csv_users "$t/noapp" nothing.example.com)" = "n/a" ]
+check "inventory.csv counts the users where an application names the host" [ "$(csv_users "$t/base" web.example.com)" = 1 ]
+routed() { [[ "$(inv "$t/base" saas.example.com "r['state']['reason']")" == *"routed by EXAMPLE-CLOUD"* ]]; }
+check "a third party's address names who routes it, not an owner" routed
+check "the outside-sources gap names who collects the logs" grep -q 'by the team that runs it' "$t/base/appendix.md"
 
 # a connection matched by name to an address already counted is the same event
 mk "$t/dup" 'patch("def_reached_by_name", lambda d: d.__setitem__("result", [
