@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.2 -- 2026-12-16
+
+Found building the first live report: the pair check failed every headline figure of 1,000 or more, because the
+generated counts table writes "1,098" and the check looked only for "1098".
+
+- check_pair.py finds a headline value written bare or with thousands separators; "11,098" and "1,098.5" still do not
+  count as 1,098.
+- tests/test-pair.sh holds it, with the existing rules (a briefing number the companion lacks fails; the briefing names
+  the companion).
+
 ## 1.2.1 -- 2026-12-16
 
 Found building the first live report: the coverage table in technical.md called the availability check "Port check,

@@ -43,7 +43,11 @@ def numbers(s):
 
 
 def has(text, value):
-    return re.search(r"(?<![\w.,])" + re.escape(value) + r"(?![\w]|[.,]\d)", text) is not None
+    """The value as a whole token, written bare (1098) or with thousands separators (1,098) as the generated tables do."""
+    forms = {value}
+    if re.fullmatch(r"\d+", value):
+        forms.add(f"{int(value):,}")
+    return any(re.search(r"(?<![\w.,])" + re.escape(v) + r"(?![\w]|[.,]\d)", text) for v in forms)
 
 
 tn = numbers(tech) | {n.replace(",", "") for n in numbers(tech)}
