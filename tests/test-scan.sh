@@ -32,6 +32,20 @@ for r in inv['names']:
 json.dump(inv, open(p,'w'))" "$P"
 check "a public_control outside our blocks is refused" bash -c "! python3 -I $S/scan_plan.py '$P' tier1 >/dev/null 2>&1"
 python3 -I -c "import json,sys; c=json.load(open(sys.argv[1])); c.pop('public_control'); json.dump(c, open(sys.argv[1],'w'))" "$t/cfg.json"
+# the public control may come from EASM's host record (web.example.com: 443 open yesterday) when the address record
+# has no open service -- the same sightings classify.py counts for EXTERNAL
+# (its own copy of the project: two plans in one second would share a folder)
+H="$t/h"; python3 -I tests/fixtures/make_project.py "$H" "$t/cfg.json" >/dev/null; python3 -I $S/classify.py "$H" >/dev/null
+python3 -I -c "
+import json,sys
+p=sys.argv[1]+'/data/derived/inventory.json'; inv=json.load(open(p))
+for r in inv['names']:
+    if r['name']=='gone.example.com': r['state']['value']='NOT PROVEN'
+json.dump(inv, open(p,'w'))" "$H"
+pc_ip() { python3 -I -c "import json,sys; print(((json.load(open(sys.argv[1])).get('controls') or {}).get('public') or {}).get('ip',''))" \
+  "$(ls -d "$H"/data/curated/scan-tier1-*/plan.json | tail -1)"; }
+python3 -I $S/scan_plan.py "$H" tier1 >/dev/null 2>&1
+check "a public control from EASM's host record (203.0.113.10:443)" [ "$(pc_ip)" = 203.0.113.10 ]
 
 # ---- the reader: tier 1 (SYN only), then tier 2 (service, scripts) on what tier 1 found open -------------------------
 xml="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['xml'])" "$plan")"
@@ -69,4 +83,16 @@ sed 's#<runstats>.*</runstats>##' "$xml" > "$(dirname "$xml")/tier9.xml"
 check "an unfinished scan (no runstats) is refused" bash -c "! python3 -I $S/scan_read.py '$P' '$(dirname "$xml")/tier9.xml' >/dev/null 2>&1"
 cp "$xml" "$t/outside.xml"
 check "an XML outside the project's data/raw is refused" bash -c "! python3 -I $S/scan_read.py '$P' '$t/outside.xml' >/dev/null 2>&1"
+
+# a control that is also a target keeps its own result: only control-only addresses are set aside
+Q="$t/q"; python3 -I tests/fixtures/make_project.py "$Q" "$t/cfg.json" >/dev/null; python3 -I $S/classify.py "$Q" >/dev/null
+python3 -I $S/scan_plan.py "$Q" tier1 >/dev/null 2>&1
+qplan="$(ls -d "$Q"/data/curated/scan-tier1-*/plan.json | tail -1)"
+python3 -I -c "import json,sys; p=json.load(open(sys.argv[1])); p['targets']['10.0.0.53']=['resolver.example.com']; json.dump(p, open(sys.argv[1],'w'))" "$qplan"
+qxml="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['xml'])" "$qplan")"
+{ echo "$head"; hostx 10.0.0.53 34 "$(openp 53)"; hostx 10.1.2.3 34 "$(openp 80)"; echo "$finish"; } > "$qxml"
+python3 -I $S/scan_read.py "$Q" "$qxml" >/dev/null 2>&1
+ctl() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['result']['control_ips'])" "$(dirname "$1")/tier1.json"; }
+check "a control that is also a target is not set aside" [ "$(ctl "$qxml")" = "[]" ]
+check "a control-only address is set aside" [ "$(ctl "$xml")" = "['10.0.0.53']" ]
 exit $fail

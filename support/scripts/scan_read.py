@@ -100,7 +100,8 @@ def main():
             judged[f"{kind}_reachable"] = bool(h and any(p["port"] == c["port"] and p["state"] == "open" for p in h["ports"]))
         res["controls"], res["vantage_checks"] = controls, judged
         res["vantage"] = (plan or {}).get("vantage")
-        res["control_ips"] = sorted(c["ip"] for c in controls.values())
+        # addresses that are only controls: a control that is also a target keeps its own result
+        res["control_ips"] = sorted(c["ip"] for c in controls.values() if c["ip"] not in ((plan or {}).get("targets") or {}))
         C.save(d, tier, "nmap", {"file": os.path.basename(path), "args": res["scan"]["args"]}, 200, res)
         up = [h for h in res["hosts"] if any(p["state"] == "open" for p in h["ports"])]
         print(f"/expose-it {X.version()}: {tier}: {len(res['hosts'])} addresses read, {len(up)} with an open port; controls: "

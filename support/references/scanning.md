@@ -30,7 +30,7 @@ only as far as they vouch for it:
 | Control | Added when | If it answers | If it does not |
 |---|---|---|---|
 | Internal: the internal resolver, TCP 53 | the plan has private targets | private results count | private results are discarded |
-| Public: an address of ours EASM saw open inside the window, or `public_control` (ip:port) in the config | the plan has public targets and one exists | silence on a public address can make it DANGLING | public results are discarded |
+| Public: an address of ours EASM saw open inside the window (its address record, or a host record mapped to the host's public address; the newest sighting wins), or `public_control` (ip:port) in the config. A control may also be a target: its own result is kept | the plan has public targets and one exists | silence on a public address can make it DANGLING | public results are discarded |
 | (no public control) | none exists | an open port still counts as ALIVE | silence proves nothing: NOT PROVEN |
 | Proxy check | always | | an address where 80% or more of 10+ checked ports answer is discarded |
 

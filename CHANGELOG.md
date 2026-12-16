@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.1 -- 2026-12-16
+
+Found by the first live run's port-check plan. The plan for 250 of our addresses came out with no public control,
+so silence on the 216.0.1.x addresses could never have proved anything: Defender EASM had bed88.comfort.com's 443
+open (2026-12-13) on its host record, but the planner read only address records (where 443 showed filtered), and it
+also skipped any address that was itself a target.
+
+- The public control now comes from EASM's address records and its host records mapped to the host's public
+  addresses, the newest sighting first -- the same sightings classify.py already counts for EXTERNAL.
+- A control may be a target too: scan_read.py sets aside only control-only addresses, so the target keeps its result.
+- scan_plan.py compared the whole state record to "NO RECORD"/"PARKED" (never equal), so parked names' addresses
+  were listed as excluded; it now compares the state's value.
+
 ## 1.1.0 -- 2026-12-16
 
 Found by the first live run (bed{1..999}.comfort.com). bed88.comfort.com came out IIS NOT PROVEN with the reason

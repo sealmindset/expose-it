@@ -75,7 +75,7 @@ def main():
         sys.exit("expose-it: classify the passive reads first (classify.py): the plan scans only what they left NOT PROVEN")
     targets, excluded, why = {}, [], {}
     for r in inv["names"]:
-        if r["state"] in ("NO RECORD", "PARKED"):
+        if r["state"]["value"] in ("NO RECORD", "PARKED"):
             continue
         open_q = [k for k in ("state", "iis", "os", "hostname") if r[k]["value"] == "NOT PROVEN"]
         if not open_q:
@@ -117,13 +117,27 @@ def main():
             controls["public"] = {"ip": ip_, "port": int(port_), "why": "named in the config (public_control)"}
             if int(port_) not in scan_ports:
                 scan_ports = sorted(scan_ports + [int(port_)])
-        for ip, v in ([] if pc else sorted(((eips or {}).get("result") or {}).items())):
-            svc = [s_ for s_ in ((v.get("asset") or {}).get("services") or []) if s_.get("portState") == "open"
-                   and (s_.get("portStateSeen") or "") >= cut[:19] and s_.get("port")]
-            if svc and ip not in targets and X.ip_scope(ip, blocks) == "ours":   # a control is scanned too: ours only
-                controls["public"] = {"ip": ip, "port": svc[0]["port"], "why": f"Defender EASM saw port {svc[0]['port']} open on {svc[0]['portStateSeen'][:10]}"}
-                if svc[0]["port"] not in scan_ports:
-                    scan_ports = sorted(scan_ports + [svc[0]["port"]])
+        # candidates: EASM's address records, and its host records mapped to the host's public addresses (the same
+        # sightings classify.py counts for EXTERNAL); the newest sighting wins. A control may also be a target: scan_read
+        # keeps a target's own result even when it is the control.
+        def open_svcs(asset):
+            return [s_ for s_ in ((asset or {}).get("services") or []) if s_.get("portState") == "open"
+                    and (s_.get("portStateSeen") or "") >= cut[:19] and s_.get("port")]
+        ehosts = X.read(X.latest(project, "easm"), "easm_hosts")
+        cands = []
+        for ip, v in ((eips or {}).get("result") or {}).items():
+            cands += [(s_["portStateSeen"], ip, s_["port"], f"Defender EASM saw port {s_['port']} open on {ip} on {s_['portStateSeen'][:10]}")
+                      for s_ in open_svcs(v.get("asset"))]
+        for r in inv["names"]:
+            v = ((ehosts or {}).get("result") or {}).get(r["name"]) or {}
+            for s_ in open_svcs(v.get("asset")):
+                cands += [(s_["portStateSeen"], ip["ip"], s_["port"], f"Defender EASM saw port {s_['port']} open on {r['name']} "
+                           f"({ip['ip']}) on {s_['portStateSeen'][:10]}") for ip in r["ips"] if "public" in ip["views"]]
+        for seen, ip, port, why_ in ([] if pc else sorted(cands, reverse=True)):
+            if X.ip_scope(ip, blocks) == "ours":   # a control is scanned too: ours only
+                controls["public"] = {"ip": ip, "port": port, "why": why_}
+                if port not in scan_ports:
+                    scan_ports = sorted(scan_ports + [port])
                 break
     if not targets:
         print(f"/expose-it {X.version()}: nothing to scan in {tier}: no address of ours is left NOT PROVEN"
