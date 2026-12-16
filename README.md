@@ -1,4 +1,4 @@
-**/expose-it 1.5.2.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
+**/expose-it 1.6.0.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
 
 # /expose-it
 

@@ -138,4 +138,15 @@ f = p + "/data/curated/names.json"; n = json.load(open(f)); n["names"].append({"
   || { echo "FAIL build of the partial-check case"; fail=1; }
 check "an address no port check reached is a Port check gap" grep -q 'which ports answer on 1 of our address(es) left NOT PROVEN, which no port check reached' "$t/partial/appendix.md"
 check "a gap's closing access never names a file of the skill" bash -c "! grep -q 'check\.py' '$t/partial/appendix.md' '$t/partial/technical.md'"
+# a management port EASM saw open from the internet is kept with the verdict and is the first CSIRT draft
+mk "$t/mgmt" 'import datetime
+def add(d):
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    d["result"]["web.example.com"]["asset"]["services"].append({"port": 161, "portState": "open", "portStateSeen": now, "lastSeen": now})
+patch("easm_hosts", add)' || { echo "FAIL build of the management-port case"; fail=1; }
+python3 -I support/scripts/dm_build.py "$t/mgmt" >/dev/null || { echo "FAIL dm_build on the management-port case"; fail=1; }
+check "EXTERNAL keeps the ports EASM saw open" bash -c "python3 -I -c \"import json,sys; r={x['name']:x for x in json.load(open('$t/mgmt/data/derived/inventory.json'))['names']}['web.example.com']; sys.exit(0 if r['exposure']['ports']==[161,443] else 1)\""
+check "the management port is the first draft, named" bash -c "grep -A3 '^## Message 1' '$t/mgmt/dm.md' | grep -q 'answers on a management port .*web.example.com (.*) port 161 (SNMP)'"
+python3 -I support/scripts/dm_build.py "$t/partial" >/dev/null
+check "a public port alone raises no management lead" bash -c "[ -s '$t/partial/dm.md' ] && ! grep -q 'management port' '$t/partial/dm.md'"
 exit $fail

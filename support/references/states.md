@@ -34,7 +34,9 @@ The window is the config's `window_days` (default 30; Defender keeps 30 days, so
 ## Exposure (ALIVE and NOT PROVEN names; n/a otherwise)
 
 Defender EASM decides (the owner's choice, 2026-12-16): a scan from this Mac is not the internet's view.
-- **EXTERNAL**: EASM saw a service open from the internet on the name or one of its public addresses, inside the window.
+- **EXTERNAL**: EASM saw a service open from the internet on the name or one of its public addresses, inside the window. The
+  ports it saw open are kept with the verdict; a management port among them (SNMP, SSH, RDP and the like) is its own
+  CSIRT draft.
 - **INTERNAL**: no public DNS record, or public DNS gives only private addresses.
 - **NOT PROVEN**: in public DNS, but EASM saw nothing open inside the window (or EASM was not read). On a third party's
   addresses (a SaaS provider) the reason says so: EASM does not scan them and this skill never does.

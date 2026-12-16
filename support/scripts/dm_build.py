@@ -7,9 +7,11 @@ One lead per message, in one of two forms (references/dm.md):
   flag        <who or what> - <the fact>: <items>. <one line on what it means>. Should be triaged to answer <question>.
   precaution  Also discovered - <thing> - <what it can do> - should be <step> as a precaution, in case <risk>.
 Leads, by area:
-  still leave us open   names in public DNS that point at our addresses where nothing answers (DANGLING); names that
-                        point at a domain-parking service (PARKED); internet-facing hosts running IIS (ALIVE, EXTERNAL,
-                        IIS YES); live hosts no Defender sensor watches
+  still leave us open   internet-facing hosts with a management port open (ALIVE, EXTERNAL, and Defender EASM saw one of
+                        MGMT open in the window: SNMP, SSH, RDP and the like), first; names in public DNS that point at
+                        our addresses where nothing answers (DANGLING); names that point at a domain-parking service
+                        (PARKED); internet-facing hosts running IIS (ALIVE, EXTERNAL, IIS YES); live hosts no Defender
+                        sensor watches (which may be appliances that cannot carry one)
   hygiene               names only in internal DNS that point where nothing answers
 The lead-in counts the messages by area from the same records; the counts are never typed. Plain text, no tables, no
 bold. Items: the name, then its address in brackets, with "and" before the last; past 8, "and N more (all in the
@@ -22,6 +24,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _expose as X  # noqa: E402
 
 CAP = 8
+# ports that serve management or data access, not a public service: open from the internet, each is its own lead
+MGMT = {21: "FTP", 22: "SSH", 23: "Telnet", 135: "RPC", 139: "NetBIOS", 161: "SNMP", 445: "SMB", 623: "IPMI",
+        1433: "SQL Server", 1521: "Oracle", 2375: "Docker API", 3306: "MySQL", 3389: "RDP", 5432: "PostgreSQL",
+        5900: "VNC", 5985: "WinRM", 5986: "WinRM", 6379: "Redis", 9200: "Elasticsearch", 11211: "memcached",
+        27017: "MongoDB"}
 
 
 def items(recs):
@@ -30,6 +37,22 @@ def items(recs):
     if more > 0:
         return ", ".join(xs) + f" and {more} more (all in the appendix)"
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def mgmt_items(recs):
+    """Like items(), with the management ports each host answered on."""
+    def one(r):
+        ports = ", ".join(f"{p} ({MGMT[p]})" for p in mgmt_ports(r))
+        return f"{r['name']} ({', '.join(i['ip'] for i in r['ips']) or 'no address'}) port {ports}"
+    xs = [one(r) for r in recs[:CAP]]
+    more = len(recs) - CAP
+    if more > 0:
+        return ", ".join(xs) + f" and {more} more (all in the appendix)"
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def mgmt_ports(r):
+    return [p for p in r["exposure"].get("ports", []) if p in MGMT]
 
 
 def plural(n, one, many):
@@ -55,6 +78,14 @@ def main():
     R = inv["names"]
     msgs = []   # (area, text)
 
+    mgmt = [r for r in R if r["state"]["value"] == "ALIVE" and r["exposure"]["value"] == "EXTERNAL" and mgmt_ports(r)]
+    if mgmt:
+        msgs.append(("open", f"{plural(len(mgmt), 'internet-facing host', 'internet-facing hosts')} under {zones(mgmt)} "
+                             f"{agree(len(mgmt), 'answers', 'answer')} on a management port - Defender EASM saw "
+                             f"{agree(len(mgmt), 'it', 'them')} open from the internet in the last {W} days: {mgmt_items(mgmt)}. "
+                             "Management services are normally reachable only from the management network. Should be triaged to "
+                             f"answer what {agree(len(mgmt), 'the device is', 'each device is')} and whether the port can be closed to the internet."))
+
     dang_pub = [r for r in R if r["state"]["value"] == "DANGLING" and r["public_dns"] == "yes"]
     if dang_pub:
         msgs.append(("open", f"Also discovered - {plural(len(dang_pub), 'name', 'names')} under {zones(dang_pub)} still in public DNS "
@@ -78,7 +109,8 @@ def main():
         msgs.append(("open", f"{plural(len(no_sensor), 'live host', 'live hosts')} under {zones(no_sensor)} on our own addresses "
                              f"{agree(len(no_sensor), 'has', 'have')} no Defender sensor - {items(no_sensor)}. Something answers or is "
                              f"used there, and nothing on {agree(len(no_sensor), 'it', 'them')} reports to us. Should be triaged to "
-                             f"answer who owns {agree(len(no_sensor), 'it', 'them')} and why {agree(len(no_sensor), 'it is', 'they are')} not onboarded."))
+                             f"answer who owns {agree(len(no_sensor), 'it', 'them')} and whether {agree(len(no_sensor), 'it', 'each')} can carry a sensor "
+                             f"or is an appliance watched another way."))
     dang_int = [r for r in R if r["state"]["value"] == "DANGLING" and r["public_dns"] != "yes"]
     if dang_int:
         msgs.append(("hygiene", f"Also discovered - {plural(len(dang_int), 'name', 'names')} under {zones(dang_int)} only in internal DNS "
@@ -90,8 +122,9 @@ def main():
          f"**/expose-it {X.version()}.** Drafted by the build from the inventory of {inv['made'][:10]}; never posted or sent by the "
          "skill. Each message raises one lead; the full answer is in the report pair.", ""]
     if not msgs:
-        L += ["No message: no name is DANGLING or PARKED, no internet-facing host runs IIS, and every live host on our addresses "
-              "has a Defender sensor (where those were read; the report pair names what was not).", ""]
+        L += ["No message: no name is DANGLING or PARKED, no internet-facing host runs IIS or answers on a management port, and "
+              "every live host on our addresses has a Defender sensor (where those were read; the report pair names what was "
+              "not).", ""]
     else:
         parts = [plural(n_open, "that still leaves us open", "that still leave us open")] if n_open else []
         parts += [plural(n_hyg, "that is hygiene", "that are hygiene")] if n_hyg else []

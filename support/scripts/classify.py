@@ -350,7 +350,7 @@ def main():
             continue
 
         # --- 4. alive: something answered or was used inside the window ------------------------------------------
-        alive, svc_ext = [], []
+        alive, svc_ext, ext_ports = [], [], set()
         host_asset = easm_asset("host", name)
         assets = [("host", name, host_asset)] + [("ipAddress", ip["ip"], easm_asset("ipAddress", ip["ip"])) for ip in ips if ip["scope"] != "private"]
         for kind, key, asset in assets:
@@ -360,6 +360,7 @@ def main():
                            f"Defender EASM workspace {wname} > Inventory > {kind} {key} > Services", s.get("portStateSeen"))
                     alive.append(e)
                     svc_ext.append(e)
+                    ext_ports.add(int(s['port']))
         for ip in ips:
             for t in ("tier1", "tier2"):
                 got = nm[t].get(ip["ip"])
@@ -565,7 +566,8 @@ def main():
                 rec["exposure"] = {"value": "INTERNAL", "reason": "public DNS gives only private addresses (an internal address published outside)",
                                    "evidence": dns_ev}
             elif svc_ext:
-                rec["exposure"] = {"value": "EXTERNAL", "reason": f"Defender EASM saw a service open from the internet within {W} days", "evidence": svc_ext}
+                rec["exposure"] = {"value": "EXTERNAL", "reason": f"Defender EASM saw a service open from the internet within {W} days", "evidence": svc_ext,
+                                   "ports": sorted(ext_ports)}   # the ports EASM saw open in the window (dm_build's management-port lead)
             elif all(ip["scope"] == "foreign" for ip in ips if "public" in ip["views"]):
                 holders = sorted({a.get("holder") or "?" for ip in ips for a in (ip.get("owner") or {}).get("asns", [])})
                 rec["exposure"] = {"value": NP, "reason": "in public DNS on addresses outside our confirmed blocks"

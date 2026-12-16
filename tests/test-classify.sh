@@ -50,6 +50,7 @@ check "appendix names the users (names go in the appendix)" grep -q 'alice@examp
 check "appendix lists the NO RECORD name" grep -q '^- nothing.example.com$' "$P/appendix.md"
 check "dm.md has the DANGLING and PARKED precautions and the IIS flag" bash -c "grep -q 'still in public DNS' '$P/dm.md' && grep -q 'domain-parking' '$P/dm.md' && grep -q 'internet-facing IIS host' '$P/dm.md'"
 check "dm.md flags the live host with no Defender sensor" grep -q 'intranet.example.com (10.1.2.3).*\|has no Defender sensor - intranet' "$P/dm.md"
+check "the no-sensor draft allows for appliances" grep -q 'or is an appliance watched another way' "$P/dm.md"
 check "dm.md lead-in counts the messages from the records (4, all still leave us open)" grep -q 'Found 4 areas .* - 4 that still leave us open' "$P/dm.md"
 
 # ---- a filled pair passes the build; drift fails it ------------------------------------------------------------

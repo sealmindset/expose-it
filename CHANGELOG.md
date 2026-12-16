@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0 -- 2026-12-16
+
+Found in the three-domain run: the CSIRT drafts left out its most urgent lead -- a management port Defender EASM saw
+open from the internet on one host -- and asked why live names on network appliances were "not onboarded" to
+Defender, which an appliance cannot be.
+
+- An ALIVE, EXTERNAL host on which Defender EASM saw a management or data-access port open in the window (SNMP, SSH,
+  Telnet, RDP, SMB, VNC, WinRM, IPMI, FTP, RPC, NetBIOS, database and cache ports, the Docker API) is its own CSIRT draft,
+  placed first, naming each host, its address and the port: "should be triaged to answer what the device is and whether
+  the port can be closed to the internet".
+- EXTERNAL verdicts keep the ports EASM saw open (`exposure.ports` in the inventory).
+- The no-sensor draft now asks whether each host "can carry a sensor or is an appliance watched another way", instead of
+  why it is not onboarded.
+- tests/test-access.sh (management port kept and drafted first; a public port alone raises none) and
+  tests/test-classify.sh (the appliance wording) hold it.
+
 ## 1.5.2 -- 2026-12-16
 
 Found by the three-domain run's own build: the published gaps table named the skill's file ("an availability check
