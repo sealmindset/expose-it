@@ -137,4 +137,5 @@ import json
 f = p + "/data/curated/names.json"; n = json.load(open(f)); n["names"].append({"name": "new.example.com", "sources": ["list"]}); json.dump(n, open(f, "w"))' \
   || { echo "FAIL build of the partial-check case"; fail=1; }
 check "an address no port check reached is a Port check gap" grep -q 'which ports answer on 1 of our address(es) left NOT PROVEN, which no port check reached' "$t/partial/appendix.md"
+check "a gap's closing access never names a file of the skill" bash -c "! grep -q 'check\.py' '$t/partial/appendix.md' '$t/partial/technical.md'"
 exit $fail

@@ -156,7 +156,7 @@ def main():
                 gap("Entra sign-ins", f"workspace {wsn} ({rec.get('http_status')})", "Log Analytics Reader on that workspace")
     if not R.nmap["tier1"]:
         gap("Port check", "which ports answer on our addresses that the passive reads left NOT PROVEN",
-            "availability checks from this Mac (check.py: a connection, a TLS handshake and one HEAD per address; no root)")
+            "the skill's availability check from this Mac (a connection, a TLS handshake and one HEAD per address; no root)")
     gap("Unmanaged and outside sources", "access from devices without Defender and from the internet",
         "the hosts' web server logs (W3CIISLog) or the firewall's logs (CommonSecurityLog), collected into a workspace by the team that runs it")
 
@@ -653,7 +653,7 @@ def main():
                             if ip["scope"] != "foreign" and ip["ip"] not in nm["tier1"] and ip["ip"] not in discarded})
         if unreached:
             gap("Port check", f"which ports answer on {len(unreached)} of our address(es) left NOT PROVEN, which no port check reached",
-                "an availability check (check.py) from a vantage where its controls answer on the same path as those addresses "
+                "the skill's availability check from a vantage where its controls answer on the same path as those addresses "
                 "(off the VPN, or with a control on the tunnel path)")
     inv = {"version": X.version(), "made": now.isoformat(timespec="seconds"), "window_days": W, "zone_label": zone_label,
            "asked": (X.load_json(project, "data/curated/names.json") or {}).get("asked", []),

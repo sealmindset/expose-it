@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.2 -- 2026-12-16
+
+Found by the three-domain run's own build: the published gaps table named the skill's file ("an availability check
+(check.py) ..."), which the local-references check refuses, so the build stopped.
+
+- Both "Port check" gaps now say "the skill's availability check" instead of naming check.py: the one added in 1.5.1
+  (a check that ran but did not reach every address) and the older one shown when no check ran at all.
+- tests/test-access.sh holds it: no gap text names check.py.
+
 ## 1.5.1 -- 2026-12-16
 
 Found in the three-domain run: Rob chose to skip the check of the addresses a VPN tunnel left without a
