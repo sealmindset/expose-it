@@ -483,13 +483,27 @@ def main():
                 hn_u.append(h)
 
         iis_yes, iis_no = [], []
+        easm_named, easm_open = {}, set()   # port -> [(component, key, kind, lastSeen)] / ports EASM saw open, in the window
         for kind, key, asset in assets:
             for c in (asset or {}).get("webComponents", []):
+                if not recent(c.get("lastSeen")):   # older sightings are history, not today's web server
+                    continue
                 if IIS.search(f"{c.get('name')}"):
-                    e = ev("Defender EASM", f"{c['name']} {c.get('version') or ''} on {key} port {', '.join(map(str, c.get('ports') or [])) or '?'}".strip(),
-                           f"Defender EASM workspace {wname} > Inventory > {kind} {key} > Web components", c.get("lastSeen"))
-                    if recent(c.get("lastSeen")):   # older sightings are history, not today's web server
-                        iis_yes.append(e)
+                    iis_yes.append(ev("Defender EASM", f"{c['name']} {c.get('version') or ''} on {key} port {', '.join(map(str, c.get('ports') or [])) or '?'}".strip(),
+                                      f"Defender EASM workspace {wname} > Inventory > {kind} {key} > Web components", c.get("lastSeen")))
+                elif c.get("name"):
+                    for p in c.get("ports") or []:
+                        easm_named.setdefault(p, []).append((c["name"], key, kind, c.get("lastSeen")))
+            for s in (asset or {}).get("services", []):
+                if s.get("portState") == "open" and recent(s.get("portStateSeen")):
+                    easm_open.add(s.get("port"))
+        easm_seen = "; ".join(f"port {p}: {', '.join(sorted({n for n, *_ in easm_named[p]}))}" for p in sorted(easm_named))
+        # NO from EASM only when every port EASM saw open in the window names its server, and none is IIS
+        if easm_open and not iis_yes and all(p in easm_named for p in easm_open):
+            last = max(str(x[3]) for p in easm_open for x in easm_named[p])
+            k0 = easm_named[min(easm_open)][0]
+            iis_no.append(ev("Defender EASM", f"every port seen open from the internet in {W} days names its server, none IIS ({easm_seen})",
+                             f"Defender EASM workspace {wname} > Inventory > {k0[2]} {k0[1]} > Web components and Services", last))
         web_products = []
         for ip in ips:
             got = nm["tier2"].get(ip["ip"])
@@ -528,7 +542,9 @@ def main():
                 return
             rec["iis"] = ({"value": "YES", "reason": "IIS seen on the host", "evidence": iis_yes} if iis_yes else
                           {"value": "NO", "reason": "the host's software or web servers were read and none is IIS", "evidence": iis_no} if iis_no else
-                          {"value": NP, "reason": "no source saw the web server on this host", "evidence": []})
+                          {"value": NP, "reason": (f"Defender EASM saw web servers that are not IIS ({easm_seen}), but not every port "
+                                                   f"open in {W} days named its server" if easm_seen else
+                                                   "no source saw the web server on this host"), "evidence": []})
             rec["os"] = {"value": os_val or NP, "source": os_src, "evidence": os_ev}
             rec["hostname"] = {"value": hn_u[0]["value"] if hn_u else NP, "source": hn_u[0]["source"] if hn_u else "", "all": hn_u}
             if not has_pub:

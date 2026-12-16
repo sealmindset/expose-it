@@ -41,8 +41,11 @@ Defender EASM decides (the owner's choice, 2026-12-16): a scan from this Mac is 
   says Microsoft IIS; or Defender's software inventory has IIS on the device holding the address; or w3wp.exe (the IIS
   worker) started on it.
 - **NO**: the device holding the address has a software inventory (more than zero items) with no IIS and no w3wp.exe
-  in the window; or every web port that answered the tier 2 check named its server, and none is IIS.
-- **NOT PROVEN**: otherwise.
+  in the window; or every web port that answered the tier 2 check named its server, and none is IIS; or every port
+  EASM saw open from the internet inside the window has a web component EASM named inside the window, and none is
+  IIS (EASM's own scan, so it speaks only for the ports EASM checks).
+- **NOT PROVEN**: otherwise. When EASM named a server that is not IIS but some open port named none, the reason
+  lists what EASM did name, so the reader sees what is known.
 
 ## OS and hostname (ALIVE and NOT PROVEN names)
 

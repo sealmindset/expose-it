@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0 -- 2026-12-16
+
+Found by the first live run (bed{1..999}.comfort.com). bed88.comfort.com came out IIS NOT PROVEN with the reason
+"no source saw the web server on this host", although Defender EASM had named the server on its only open port
+(443) as "Cisco ASA VPN Login" two days before. The reason was wrong and the answer to Rob's question ("are they
+running IIS") was left open when the evidence settled it.
+
+- IIS is now NO when every port EASM saw open from the internet inside the window has a web component EASM named
+  inside the window, and none of them is IIS -- the same rule the tier 2 port check already had.
+- When EASM named a non-IIS server but some open port named none, IIS stays NOT PROVEN and the reason says what EASM
+  did name, never "no source saw the web server".
+- references/states.md states the new rule; tests/test-classify.sh holds both cases.
+
 ## 1.0.0 -- 2026-12-16
 
 First release. Rob asked for "a skill to determine if a list of DNS are alive or parked e.g., bed1.comfort.com,

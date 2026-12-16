@@ -113,4 +113,38 @@ python3 -I -c "import sys; p=sys.argv[1]+'/technical.md'; s=open(p).read(); open
 check "the build refuses a technical.md missing a table's markers" bash -c "! sh '$P/scripts/build.sh' >/dev/null 2>&1"
 cp support/templates/briefing.md "$P/briefing.md"
 check "the gate refuses an unfilled template" bash -c "! python3 -I support/scripts/check_expose.py '$P' >/dev/null 2>&1"
+
+# IIS NO from Defender EASM: every port EASM saw open in the window names a server, none is IIS (and no Defender
+# sensor holds the address). A second open port with no named server leaves it NOT PROVEN, naming what was seen.
+easm_web() {  # <project> <extra open port or ''>
+  python3 -I - "$1" "$2" <<'PY'
+import glob, json, sys
+p, extra = sys.argv[1], sys.argv[2]
+def patch(name, fn):
+    f = sorted(glob.glob(f"{p}/data/raw/*/{name}.json"))[-1]
+    d = json.load(open(f)); fn(d); json.dump(d, open(f, "w"))
+def hosts(d):
+    a = d["result"]["web.example.com"]["asset"]
+    a["webComponents"] = [{"name": "Cisco ASA VPN Login", "type": "Remote Access", "version": None,
+                           "lastSeen": a["services"][0]["lastSeen"], "ports": [443]}]
+    if extra:
+        a["services"].append(dict(a["services"][0], port=int(extra)))
+patch("easm_hosts", hosts)
+for q in ("def_devices_by_ip", "def_iis_installed", "def_iis_running"):
+    patch(q, lambda d: d.__setitem__("result", []))
+PY
+}
+for case in no np; do
+  rm -rf "$t/$case"; python3 -I tests/fixtures/make_project.py "$t/$case" "$t/cfg.json" >/dev/null
+done
+easm_web "$t/no" ""; easm_web "$t/np" 8443
+python3 -I support/scripts/classify.py "$t/no" >/dev/null && python3 -I support/scripts/classify.py "$t/np" >/dev/null \
+  || { echo "FAIL classify.py on the EASM web-component cases"; fail=1; }
+P="$t/no"
+check "web: IIS NO when EASM names every open port's server and none is IIS" eq web.example.com iis.value NO
+check "web: that NO cites Defender EASM" eq web.example.com iis.evidence.0.source "Defender EASM"
+P="$t/np"
+check "web: an open port with no named server leaves IIS NOT PROVEN" eq web.example.com iis.value "NOT PROVEN"
+names_seen() { [[ "$(v web.example.com iis.reason)" == *'Cisco ASA VPN Login'* ]]; }
+check "web: the NOT PROVEN reason names what EASM did see" names_seen
 exit $fail
