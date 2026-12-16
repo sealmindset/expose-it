@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.0 -- 2026-12-16
+
+Rob, after the first live port check (a SYN sweep of 250 addresses that ran more than an hour and was stopped): "Work
+smarter not harder. The lookup should have created a local cache of DNS > IP Addresses, and the scans should have
+been timed randomly and at intervals, and behave like its doing checks not malicous look alike type of scans."
+
+- **A local DNS cache.** dns_read.py keeps every answer (name -> addresses, NXDOMAIN included; PTR too) in
+  `~/.claude/expose-it/cache/dns.json` and reuses one younger than `dns_cache_hours` (new config field, default 24);
+  a lookup that got no answer is never cached. The controls are always asked live. `refresh <project> --fresh` asks
+  for everything again. The saved read says how many answers came from the cache and when each was read.
+- **Checks, not scans: check.py is the default port check.** What an uptime monitor does: a full connection, a TLS
+  handshake naming the host and one `HEAD /` on 443 and 80, under `User-Agent: expose-it/<version> availability
+  check`; 4 workers, random order, 2-8 s random gaps and a 20-60 s random pause every 15-30 addresses. No root, no raw
+  packets. It keeps the certificate and the Server header, so IIS and the host's own name often come with it.
+  Controls checked at the start, middle and end (each must answer every time), plus a never-used address
+  (192.0.2.1:443) that must never answer -- if it does, a proxy answers for everything and the results are discarded.
+  A test on this Mac showed connections leave directly (the Zscaler client does not answer for them).
+- **A refused connection is an answer**: such a name stays NOT PROVEN with the ports that refused, never DANGLING.
+- **nmap only when asked, as root through the macOS administrator prompt** (`osascript ... with administrator
+  privileges`), never `sudo`: `sudo` cannot ask for a password without a terminal. nmap runs in the background from a
+  scratch folder outside ~/Documents and keeps its log; scan_read.py copies the finished XML into the project. The
+  time estimate now counts -T2's 0.4 s between probes (the first plan said ~15 minutes for a scan of about 2 hours).
+- scan_plan.py's target and control choice are functions check.py shares (pick_targets, pick_controls, refuse_strays).
+- New tests: tests/test-dns-cache.sh, tests/test-check.sh (a local web server whose Server header names IIS);
+  tests/test-scan.sh covers the osascript command, the honest estimate and the scratch copy.
+
 ## 1.1.1 -- 2026-12-16
 
 Found by the first live run's port-check plan. The plan for 250 of our addresses came out with no public control,

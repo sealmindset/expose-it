@@ -34,7 +34,8 @@ DEFAULTS = {
     "hunt_app_id": "",               # the client id that file must hold
     "workspaces": [],                # [{"name", "id"}]: Log Analytics workspaces holding SigninLogs
     "aws_profile": "",               # a profile that can read Route 53 (route53:ListResourceRecordSets); empty: not read
-    "public_control": "",            # ip:port of ours known to answer: the port check's public control (scan_plan.py)
+    "public_control": "",            # ip:port of ours known to answer: the public control (check.py, scan_plan.py)
+    "dns_cache_hours": 24,           # dns_read.py reuses a cached answer younger than this (--fresh: none)
 }
 LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 

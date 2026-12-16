@@ -78,6 +78,12 @@ class Reads:
             for p in sorted(glob.glob(os.path.join(project, "data", "raw", "nmap-*", f"{t}.json"))):
                 with open(p, encoding="utf-8") as fh:
                     self.nmap[t].append(json.load(fh))
+        # an availability check (check.py) is both: which ports answered, and what answered on them
+        for p in sorted(glob.glob(os.path.join(project, "data", "raw", "check-*", "check.json"))):
+            with open(p, encoding="utf-8") as fh:
+                rec = json.load(fh)
+            self.nmap["tier1"].append(rec)
+            self.nmap["tier2"].append(rec)
 
 
 def main():
@@ -150,7 +156,7 @@ def main():
                 gap("Entra sign-ins", f"workspace {wsn} ({rec.get('http_status')})", "Log Analytics Reader on that workspace")
     if not R.nmap["tier1"]:
         gap("Port check", "which ports answer on our addresses that the passive reads left NOT PROVEN",
-            "a port check from this Mac (scan_plan.py tier1, run with sudo by the person)")
+            "availability checks from this Mac (check.py: a connection, a TLS handshake and one HEAD per address; no root)")
     gap("Unmanaged and outside sources", "access from devices without Defender and from the internet",
         "the hosts' web server logs (W3CIISLog) or the firewall's logs (CommonSecurityLog) collected into a workspace")
 
@@ -357,7 +363,8 @@ def main():
                 if got:
                     op = [p["port"] for p in got[1]["ports"] if p["state"] == "open"]
                     if op:
-                        alive.append(ev("Port check", f"{ip['ip']}: port {', '.join(map(str, op))} open (SYN-ACK)",
+                        how = ", ".join(sorted({p.get("reason") or "?" for p in got[1]["ports"] if p["state"] == "open"}))
+                        alive.append(ev("Port check", f"{ip['ip']}: port {', '.join(map(str, op))} open ({how})",
                                         f"port check from this Mac on {got[0].get('start', '')}", got[0].get("start", "")))
                         break
         devices = {}
@@ -576,7 +583,10 @@ def main():
         def vouched(ip):
             vc = nm["tier1"][ip["ip"]][2]
             return vc.get("internal_reachable" if ip["scope"] == "private" else "public_reachable") is True
-        scanned = [ip for ip in ours if ip["ip"] in nm["tier1"] and vouched(ip)]
+        # a refused connection is an answer: something (the host, or a firewall in front of it) still holds the address
+        refused = [ip for ip in ours if ip["ip"] in nm["tier1"] and vouched(ip)
+                   and any(p["state"] == "closed" for p in nm["tier1"][ip["ip"]][1]["ports"])]
+        scanned = [ip for ip in ours if ip["ip"] in nm["tier1"] and vouched(ip) and ip not in refused]
         unvouched = [ip for ip in ours if ip["ip"] in nm["tier1"] and not vouched(ip)]
         if ours and not foreign and len(scanned) == len(ours):
             sc0 = nm["tier1"][scanned[0]["ip"]][0]
@@ -595,14 +605,18 @@ def main():
             need.append(f"{len(foreign)} third-party address(es), never scanned by this skill"
                         + (f" (owner {', '.join(sorted({a.get('holder') or '?' for ip in foreign for a in (ip.get('owner') or {}).get('asns', [])}))})"
                            if any(ip.get("owner") for ip in foreign) else ""))
+        for ip in refused:
+            cl = [str(p["port"]) for p in nm["tier1"][ip["ip"]][1]["ports"] if p["state"] == "closed"]
+            need.append(f"{ip['ip']} refused the connection on port {', '.join(cl)}: something still answers for the address, "
+                        "but no service runs there")
         for ip in unvouched:
             need.append(f"nothing answered on {ip['ip']}, but the port check had no {'internal' if ip['scope'] == 'private' else 'public'} "
                         "control that answered, so silence there proves nothing")
         dropped = [ip for ip in ours if ip["ip"] in discarded]
         for ip in dropped:
             need.append(f"port check of {ip['ip']} discarded: {discarded[ip['ip']]}")
-        if ours and len(scanned) + len(dropped) + len(unvouched) < len(ours):
-            need.append(f"no port check of {len(ours) - len(scanned) - len(dropped) - len(unvouched)} of our address(es)")
+        if ours and len(scanned) + len(refused) + len(dropped) + len(unvouched) < len(ours):
+            need.append(f"no port check of {len(ours) - len(scanned) - len(refused) - len(dropped) - len(unvouched)} of our address(es)")
         if not ok(R.hosts):
             need.append("Defender EASM not read")
         if not defender_read:

@@ -14,6 +14,7 @@ A file that is not nmap's XML, or a scan nmap did not finish (no runstats), is r
 import glob
 import json
 import os
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 
@@ -75,6 +76,22 @@ def main():
         sys.exit(__doc__)
     project = sys.argv[1]
     for path in sys.argv[2:]:
+        # the scratch XML a plan named (nmap ran as root from /tmp): copy it and nmap's log into the plan's data/raw
+        # folder first, then read the copy; any other file outside data/raw is still refused below
+        for pp in glob.glob(os.path.join(project, "data", "curated", "scan-*", "plan.json")):
+            with open(pp, encoding="utf-8") as fh:
+                cand = json.load(fh)
+            if cand.get("scratch_xml") and os.path.abspath(cand["scratch_xml"]) == os.path.abspath(path):
+                try:
+                    parse(path)
+                except (ET.ParseError, ValueError, OSError) as e:
+                    sys.exit(f"expose-it: {path} was not read: {e}. Nothing was saved.")
+                os.makedirs(os.path.dirname(cand["xml"]), exist_ok=True)
+                shutil.copyfile(path, cand["xml"])
+                if cand.get("scratch_log") and os.path.exists(cand["scratch_log"]):
+                    shutil.copyfile(cand["scratch_log"], os.path.splitext(cand["xml"])[0] + ".log")
+                path = cand["xml"]
+                break
         tier = os.path.splitext(os.path.basename(path))[0]
         try:
             res = parse(path)

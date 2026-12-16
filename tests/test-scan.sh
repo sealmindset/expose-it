@@ -4,7 +4,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
-export EXPOSE_IT_CONFIG="$t/cfg.json"
+export EXPOSE_IT_CONFIG="$t/cfg.json" EXPOSE_IT_SCRATCH="$t/scratch"
+mkdir -p "$t/scratch"
 P="$t/p"; S=support/scripts
 python3 -I tests/fixtures/make_project.py "$P" "$t/cfg.json" >/dev/null
 python3 -I $S/classify.py "$P" >/dev/null
@@ -14,7 +15,9 @@ check() { local name="$1"; shift; if "$@"; then echo "ok   $name"; else echo "FA
 out="$(python3 -I $S/scan_plan.py "$P" tier1 2>&1)"
 plan="$(ls -d "$P"/data/curated/scan-tier1-*/plan.json | tail -1)"
 tg="$(dirname "$plan")/targets.txt"
-check "the plan prints the command for the person (sudo, never run here)" bash -c "printf '%s' \"\$1\" | grep -q '^! sudo nmap -sS -Pn -n -T2'" _ "$out"
+check "the plan prints nmap through the macOS administrator prompt" bash -c "printf '%s' \"\$1\" | grep -q \"^osascript -e 'do shell script \\\"[^ ]*nmap -sS -Pn -n -T2\"" _ "$out"
+check "the plan never prints sudo" bash -c "! printf '%s' \"\$1\" | grep -q 'sudo'" _ "$out"
+check "the time estimate counts -T2's 0.4 s between probes" bash -c "printf '%s' \"\$1\" | grep -q 'waits 0.4 s between probes'" _ "$out"
 check "the plan prints a heads-up draft" bash -c "printf '%s' \"\$1\" | grep -q 'never sent by the skill'" _ "$out"
 check "targets: our NOT PROVEN private addresses" bash -c "grep -qx 10.1.2.3 '$tg' && grep -qx 10.1.2.4 '$tg'"
 check "targets: the internal control (the internal resolver)" grep -qx 10.0.0.53 "$tg"
@@ -95,4 +98,17 @@ python3 -I $S/scan_read.py "$Q" "$qxml" >/dev/null 2>&1
 ctl() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['result']['control_ips'])" "$(dirname "$1")/tier1.json"; }
 check "a control that is also a target is not set aside" [ "$(ctl "$qxml")" = "[]" ]
 check "a control-only address is set aside" [ "$(ctl "$xml")" = "['10.0.0.53']" ]
+
+# nmap ran as root from the scratch folder: scan_read copies the plan's scratch XML and log into data/raw, then reads it
+Z="$t/z"; python3 -I tests/fixtures/make_project.py "$Z" "$t/cfg.json" >/dev/null; python3 -I $S/classify.py "$Z" >/dev/null
+python3 -I $S/scan_plan.py "$Z" tier1 >/dev/null 2>&1
+zplan="$(ls -d "$Z"/data/curated/scan-tier1-*/plan.json | tail -1)"
+sx="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['scratch_xml'])" "$zplan")"
+zx="$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['xml'])" "$zplan")"
+check "the scratch folder holds the targets, outside the project" bash -c "[ -s '$(dirname "$sx")/targets.txt' ] && [[ '$sx' != '$Z'* ]]"
+{ echo "$head"; hostx 10.0.0.53 34 "$(openp 53)"; hostx 10.1.2.3 34 "$(openp 80)"; echo "$finish"; } > "$sx"
+echo "Starting Nmap (test)" > "$(dirname "$sx")/nmap.log"
+python3 -I $S/scan_read.py "$Z" "$sx" >/dev/null 2>&1
+check "scan_read copies the scratch XML into data/raw and reads it" bash -c "[ -f '$zx' ] && [ -f '$(dirname "$zx")/tier1.json' ]"
+check "nmap's log is kept beside it" [ -f "${zx%.xml}.log" ]
 exit $fail

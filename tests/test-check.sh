@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# check.py: availability checks, not a scan. Against a local web server (127.0.0.1) whose Server header names IIS: the
+# HEAD says what it is (user agent), an open port is ALIVE with what answered, a refused port is never DANGLING, the
+# blackhole control answering discards everything, --dry-run touches nothing, a third party's address is refused.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+t="$(mktemp -d)"
+srv=""
+trap '[ -n "$srv" ] && kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null; rm -rf "$t"' EXIT
+export EXPOSE_IT_CONFIG="$t/cfg.json" EXPOSE_IT_SCRATCH="$t"
+S=support/scripts
+fail=0
+check() { local name="$1"; shift; if "$@"; then echo "ok   $name"; else echo "FAIL $name"; fail=1; fi; }
+free() { python3 -I -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1]); s.close()"; }
+OPEN="$(free)"; CLOSED="$(free)"; CLOSED2="$(free)"
+python3 -I - "$OPEN" "$t/ua.txt" <<'PY' &
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    server_version, sys_version = "Microsoft-IIS/10.0", ""
+    def do_HEAD(self):
+        with open(sys.argv[2], "a") as f:
+            f.write(self.headers.get("User-Agent", "") + "\n")
+        self.send_response(200); self.end_headers()
+    def log_message(self, *a):
+        pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PY
+srv=$!
+for _ in $(seq 1 50); do python3 -I -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 0.2)" "$OPEN" 2>/dev/null && break; sleep 0.1; done
+
+# a project where quiet.example.com resolves (internally) to 127.0.0.1
+mk() {
+  python3 -I tests/fixtures/make_project.py "$1" "$t/cfg.json" >/dev/null
+  python3 -I - "$1" <<'PY'
+import glob, json, sys
+f = sorted(glob.glob(sys.argv[1] + "/data/raw/dns-*/internal.json"))[-1]
+d = json.load(open(f)); d["result"]["names"]["quiet.example.com"]["a"] = ["127.0.0.1"]; json.dump(d, open(f, "w"))
+PY
+  python3 -I $S/classify.py "$1" >/dev/null
+}
+fast=(--gap 0-0 --pause 0-0 --every 1000-1000 --timeout 1 --workers 2 --blackhole "127.0.0.1:$CLOSED2")
+v() { python3 -I -c "
+import json,sys
+r={x['name']:x for x in json.load(open(sys.argv[1]+'/data/derived/inventory.json'))['names']}[sys.argv[2]]
+cur=r
+for k in sys.argv[3].split('.'): cur=cur[int(k)] if k.isdigit() else cur[k]
+print(cur)" "$@"; }
+res() { python3 -I -c "
+import glob,json,sys
+r=json.load(open(sorted(glob.glob(sys.argv[1]+'/data/raw/check-*/check.json'))[-1]))['result']
+print(eval(sys.argv[2], {'r': r, 'h': {x['address']: x for x in r['hosts']}}))" "$@"; }
+
+P="$t/p"; mk "$P"
+out="$(python3 -I $S/check.py "$P" --dry-run --ports "$OPEN" 2>&1)"
+check "--dry-run prints the heads-up and checks nothing" bash -c "printf '%s' \"\$1\" | grep -q 'availability checks from my Mac' && [ -z \"\$(ls -d '$P'/data/raw/check-* 2>/dev/null)\" ] && [ ! -s '$t/ua.txt' ]" _ "$out"
+check "the plan says random order and gaps" bash -c "printf '%s' \"\$1\" | grep -q 'random order'" _ "$out"
+check "a third party's address as a control is refused" bash -c "! python3 -I $S/check.py '$P' --control-public 198.51.100.7:443 ${fast[*]} >/dev/null 2>&1"
+
+python3 -I $S/check.py "$P" --ports "$OPEN,$CLOSED" --http-ports "$OPEN" --control-internal "127.0.0.1:$OPEN" "${fast[@]}" >/dev/null 2>&1
+check "the check is saved" [ -n "$(ls -d "$P"/data/raw/check-*/check.json 2>/dev/null)" ]
+check "the HEAD says what it is (user agent)" grep -q "^expose-it/$(cat VERSION) availability check$" "$t/ua.txt"
+check "the open port: open, with the HTTP answer" [ "$(res "$P" "[p['reason'] for p in h['127.0.0.1']['ports'] if p['port']==$OPEN][0]")" = "http-response" ]
+check "the Server header is kept" [ "$(res "$P" "[p['service'].get('product') for p in h['127.0.0.1']['ports'] if p['port']==$OPEN][0]")" = "Microsoft-IIS/10.0" ]
+check "the refused port: closed" [ "$(res "$P" "[p['state'] for p in h['127.0.0.1']['ports'] if p['port']==$CLOSED][0]")" = "closed" ]
+check "the internal control answered every time" [ "$(res "$P" "r['vantage_checks']['internal_reachable']")" = "True" ]
+check "the blackhole stayed silent" [ "$(res "$P" "r['vantage_checks']['proxy_answers']")" = "False" ]
+check "a third party's address was never checked" [ "$(res "$P" "'198.51.100.7' in h")" = "False" ]
+python3 -I $S/classify.py "$P" >/dev/null
+check "quiet: ALIVE from the check" [ "$(v "$P" quiet.example.com state.value)" = ALIVE ]
+has() { [[ "$(v "$1" "$2" "$3")" == *"$4"* ]]; }
+check "quiet: the evidence says what answered" has "$P" quiet.example.com state.evidence http-response
+check "quiet: IIS YES from the Server header" [ "$(v "$P" quiet.example.com iis.value)" = YES ]
+
+Q="$t/q"; mk "$Q"
+python3 -I $S/check.py "$Q" --ports "$CLOSED" --control-internal "127.0.0.1:$OPEN" "${fast[@]}" >/dev/null 2>&1
+python3 -I $S/classify.py "$Q" >/dev/null
+check "a refused connection is never DANGLING" [ "$(v "$Q" quiet.example.com state.value)" = "NOT PROVEN" ]
+check "the reason says it refused" has "$Q" quiet.example.com state.reason "refused the connection"
+
+B="$t/b"; mk "$B"
+python3 -I $S/check.py "$B" --ports "$OPEN" --http-ports "$OPEN" --control-internal "127.0.0.1:$OPEN" \
+  --gap 0-0 --pause 0-0 --every 1000-1000 --timeout 1 --workers 2 --blackhole "127.0.0.1:$OPEN" >/dev/null 2>&1
+check "the blackhole answering marks a proxy" [ "$(res "$B" "r['vantage_checks']['proxy_answers']")" = "True" ]
+python3 -I $S/classify.py "$B" >/dev/null
+check "with a proxy, the results are discarded (quiet stays NOT PROVEN)" [ "$(v "$B" quiet.example.com state.value)" = "NOT PROVEN" ]
+exit $fail

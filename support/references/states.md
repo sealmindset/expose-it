@@ -22,8 +22,11 @@ The window is the config's `window_days` (default 30; Defender keeps 30 days, so
    - a Defender device held one of its addresses;
    - a user signed in successfully to an Entra application whose URL is this name.
 5. **DANGLING (address)**: every address is ours (private, or inside an EASM-confirmed block), none is a third party's,
-   the tier 1 port check covered every one of them with its control answering for that kind of address, nothing was
-   open, and nothing above made it ALIVE. The address can be reused or taken over while the name still points at it.
+   the port check (the availability check, or an nmap tier 1) covered every one of them with its control answering for
+   that kind of address every time it was checked, nothing was open, nothing refused the connection, and nothing above
+   made it ALIVE. The address can be reused or taken over while the name still points at it. The claim covers the ports
+   checked: the report names them. A refused connection is an answer (the host, or a firewall in front of it, still
+   holds the address): that name stays NOT PROVEN, with the ports that refused.
 6. **NOT PROVEN**: it resolves and nothing above decided it. The reason names what is missing: no port check of our
    address, a port check discarded or not vouched for, a third-party address (never scanned), a source not read.
 
