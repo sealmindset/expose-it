@@ -185,10 +185,11 @@ def ipport(s):
 
 
 def route_of(ip, cache):
-    """The interface this Mac sends ip out of (the vantage for that address)."""
+    """The interface this Mac sends ip out of (the vantage for that address). When no route can be read, every address
+    is on one path, "unknown": targets and controls are then compared alike, as before paths existed."""
     if ip not in cache:
         cache[ip] = SP.vantage(ip)
-    return cache[ip].get("interface")
+    return cache[ip].get("interface") or "unknown"
 
 
 def plan_groups(project, inv, opt, targets):
@@ -200,7 +201,7 @@ def plan_groups(project, inv, opt, targets):
     rc = {}
     by = {}
     for ip in targets:
-        by.setdefault(route_of(ip, rc) or "unknown", []).append(ip)
+        by.setdefault(route_of(ip, rc), []).append(ip)
     by_ip = {}
     for r in inv["names"]:
         for ip in r["ips"]:

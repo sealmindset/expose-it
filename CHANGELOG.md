@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.2 -- 2026-12-16
+
+Found by CI on the upload of 1.2.0-1.6.1: the Linux runner has no "route -n get", so since 1.5.0 every target fell into
+an "unknown" path while each control's route came back empty -- no path had a control, and the availability check
+checked nothing. The same happens on any machine where the route lookup fails.
+
+- A route that cannot be read is "unknown" for targets and controls alike, so they share one path and the check runs as
+  it did before paths existed.
+- On Linux the route comes from "ip route get" (interface, gateway, source address) when "route -n get" is missing.
+- tests/test-check.sh: with no route readable, all addresses form one path that gets its control and blackhole.
+
 ## 1.6.1 -- 2026-12-16
 
 From the three-domain run's third fact-check: generated text said more than the evidence, or pointed at nothing a

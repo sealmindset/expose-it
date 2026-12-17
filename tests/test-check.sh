@@ -88,6 +88,7 @@ import check as K, scan_plan as SP, _expose as X
 p = sys.argv[1]
 inv = X.load_json(p, "data/derived/inventory.json")
 routes = {"203.0.113.10": "en0", "203.0.113.20": "en0", "203.0.113.30": "utun5", "192.0.2.1": "en0"}
+real_route_of = K.route_of
 K.route_of = lambda ip, cache: cache.setdefault(ip, {"interface": routes.get(ip, "en0"), "source_address": "192.0.2.99"})["interface"]
 SP.ours_blocks = lambda project: ["203.0.113.0/24"]
 opt = K.Opt([p])
@@ -102,7 +103,13 @@ g = {x["interface"]: x for x in K.plan_groups(p, inv, opt, {"203.0.113.20": ["go
 ut = g["utun5"]
 ok3 = ut["controls"].get("public", {}).get("ip") == "203.0.113.10" and (ut["blackhole"]["ip"], ut["blackhole"]["port"]) == ("203.0.113.10", 9)
 print(("ok   " if ok3 else "FAIL ") + "a control on the tunnel path vouches for it; its blackhole is port 9 on that control (192.0.2.1 leaves another way)")
-sys.exit(0 if ok1 and ok2 and ok3 else 1)
+# no route can be read (a Linux runner without "route -n get", or a failed lookup): one path, still checked
+K.route_of = real_route_of
+SP.vantage = lambda ip: {"host": "runner", "error": "route lookup failed"}
+g = K.plan_groups(p, inv, opt, {"203.0.113.20": ["gone.example.com"], "203.0.113.30": ["far.example.com"]})
+ok4 = len(g) == 1 and g[0]["controls"].get("public", {}).get("ip") == "203.0.113.10" and g[0]["blackhole"] is not None
+print(("ok   " if ok4 else "FAIL ") + "with no route readable, all addresses are one path: it gets its control and blackhole")
+sys.exit(0 if ok1 and ok2 and ok3 and ok4 else 1)
 PY
 
 Q="$t/q"; mk "$Q"

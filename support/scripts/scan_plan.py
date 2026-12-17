@@ -54,12 +54,24 @@ def vantage(ip):
     """Which interface and source address the scan leaves from: the report calls it an inside view from here."""
     out = {"host": socket.gethostname()}
     try:
-        r = subprocess.run(["route", "-n", "get", ip], capture_output=True, text=True, timeout=10).stdout
+        try:   # macOS (and BSD)
+            r = subprocess.run(["route", "-n", "get", ip], capture_output=True, text=True, timeout=10).stdout
+        except OSError:
+            r = ""
         for k in ("interface", "gateway"):
             m = re.search(rf"{k}:\s*(\S+)", r)
             if m:
                 out[k] = m.group(1)
-        if out.get("interface"):
+        if not out.get("interface"):   # Linux: "ip route get" says dev, via and src on one line
+            try:
+                r = subprocess.run(["ip", "-o", "route", "get", ip], capture_output=True, text=True, timeout=10).stdout
+            except OSError:
+                r = ""
+            for k, key in (("dev", "interface"), ("via", "gateway"), ("src", "source_address")):
+                m = re.search(rf"\b{k}\s+(\S+)", r)
+                if m:
+                    out[key] = m.group(1)
+        if out.get("interface") and not out.get("source_address"):
             i = subprocess.run(["ifconfig", out["interface"]], capture_output=True, text=True, timeout=10).stdout
             m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", i)
             out["source_address"] = m.group(1) if m else None
