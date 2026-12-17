@@ -209,7 +209,8 @@ def main():
     PROXY = ("something between the checking machine and the address answered for every address, the never-used one "
              "included (a tunnel or proxy), so nothing in that check came from the host")
     CLOSES = {"proxy": "the skill's availability check from a vantage where the never-used address stays silent: not through "
-                       "a tunnel or proxy that answers for every address (a host inside the corporate network, or off the VPN)",
+                       "a tunnel or proxy that answers for every address (a host inside the corporate network, or a machine "
+                       "whose traffic no VPN or security tunnel carries)",
               "internal": "a port check from the corporate network or a host inside it, where the internal control answers",
               "public": "the skill's availability check from a vantage where its public control answers on the same path"}
     nm, discarded, dkind = {"tier1": {}, "tier2": {}}, {}, {}

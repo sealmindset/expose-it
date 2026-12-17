@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.2 -- 2026-12-17
+
+- The remedy for a check discarded because something answered for every address no longer says "off the VPN": the
+  tunnel that answered can be a security client's (a web-security tunnel), not the VPN. It now reads "a host inside
+  the corporate network, or a machine whose traffic no VPN or security tunnel carries".
+
 ## 1.7.1 -- 2026-12-17
 
 Found on the first `--recheck DANGLING` run through a VPN tunnel: the tunnel client accepted every connection itself,
