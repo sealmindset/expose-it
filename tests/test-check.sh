@@ -124,4 +124,27 @@ python3 -I $S/check.py "$B" --ports "$OPEN" --http-ports "$OPEN" --control-inter
 check "the blackhole answering marks a proxy" [ "$(res "$B" "r['vantage_checks']['proxy_answers']")" = "True" ]
 python3 -I $S/classify.py "$B" >/dev/null
 check "with a proxy, the results are discarded (quiet stays NOT PROVEN)" [ "$(v "$B" quiet.example.com state.value)" = "NOT PROVEN" ]
+gaps() { python3 -I -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]+'/data/derived/inventory.json'))['gaps']))" "$1"; }
+cov() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]+'/data/derived/inventory.json'))['coverage']['port_check'].get(sys.argv[2]))" "$@"; }
+check "a proxy's discard says the never-used address answered, not that the control failed" \
+  bash -c "printf '%s' \"\$1\" | grep -q 'the never-used one included' && ! printf '%s' \"\$1\" | grep -q 'public control did not answer'" _ "$(gaps "$B")"
+check "its remedy is a vantage where the never-used address stays silent" bash -c "printf '%s' \"\$1\" | grep -q 'never-used address stays silent'" _ "$(gaps "$B")"
+check "addresses with no result left are not counted as checked" [ "$(cov "$B" check)" = "0" ]
+
+# a re-check through a proxy never erases an earlier check whose controls answered: the verdict stands, the re-check is
+# said apart (not as a gap in the verdict), and the address still counts once
+C="$t/c"; mk "$C"
+python3 -I $S/check.py "$C" --ports "$OPEN" --http-ports "$OPEN" --control-internal "127.0.0.1:$OPEN" "${fast[@]}" >/dev/null 2>&1
+python3 -I $S/classify.py "$C" >/dev/null
+before="$(v "$C" quiet.example.com state.value)"; n_before="$(cov "$C" check)"
+sleep 1   # its own stamp: two checks in one second would share a folder
+python3 -I $S/check.py "$C" --ports "$OPEN" --http-ports "$OPEN" --control-internal "127.0.0.1:$OPEN" \
+  --gap 0-0 --pause 0-0 --every 1000-1000 --timeout 1 --workers 2 --blackhole "127.0.0.1:$OPEN" >/dev/null 2>&1
+python3 -I $S/classify.py "$C" >/dev/null
+check "a discarded re-check leaves the earlier verdict (ALIVE) standing" bash -c "[ '$before' = ALIVE ] && [ \"\$(python3 -I -c \"import json; print({x['name']:x for x in json.load(open('$C/data/derived/inventory.json'))['names']}['quiet.example.com']['state']['value'])\")\" = ALIVE ]"
+check "the discarded re-check is said apart, with the earlier check standing" python3 -I -c "
+import json,sys
+g=[x for x in json.loads(sys.argv[1]) if x['source']=='Port check (re-check)']
+sys.exit(0 if len(g)==1 and 'the earlier check of those addresses, whose controls answered, stands' in g[0]['not_read'] and 'never-used one included' in g[0]['not_read'] else 1)" "$(gaps "$C")"
+check "the address counts once, and as a superseded re-check" bash -c "[ '$(cov "$C" check)' = '$n_before' ] && [ '$(cov "$C" check_superseded)' -ge 1 ]"
 exit $fail

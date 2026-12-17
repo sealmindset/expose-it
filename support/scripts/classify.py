@@ -201,10 +201,18 @@ def main():
             for r in rec["result"]:
                 signin_rows.setdefault(r["Matched"], []).append((wsn, r))
     # tier -> ip -> (scan, host); the newest read of each address wins. A result the scan's controls cannot vouch for is
-    # discarded, never used (references/scanning.md): private addresses need the internal control to have answered;
-    # public ones are dropped when the public control failed; any address where most ports answer is dropped (something
-    # in between answers for it).
-    nm, discarded = {"tier1": {}, "tier2": {}}, {}
+    # discarded, never used (references/scanning.md): any result where the never-used address answered (a tunnel or proxy
+    # answers for everything); private addresses need the internal control to have answered; public ones are dropped when
+    # the public control failed; any address where most ports answer is dropped (something in between answers for it).
+    # A discarded later check never erases an earlier one its controls vouched for: that earlier result stands, and the
+    # discarded re-check is reported apart from the addresses left with no result at all.
+    PROXY = ("something between the checking machine and the address answered for every address, the never-used one "
+             "included (a tunnel or proxy), so nothing in that check came from the host")
+    CLOSES = {"proxy": "the skill's availability check from a vantage where the never-used address stays silent: not through "
+                       "a tunnel or proxy that answers for every address (a host inside the corporate network, or off the VPN)",
+              "internal": "a port check from the corporate network or a host inside it, where the internal control answers",
+              "public": "the skill's availability check from a vantage where its public control answers on the same path"}
+    nm, discarded, dkind = {"tier1": {}, "tier2": {}}, {}, {}
     for t in ("tier1", "tier2"):
         for rec in R.nmap[t]:
             res = rec["result"]
@@ -215,19 +223,34 @@ def main():
                     continue
                 checked = len(h["ports"]) + ((h.get("other_ports") or {}).get("count") or 0)
                 n_open = sum(1 for p in h["ports"] if p["state"] == "open")
-                if X.ip_scope(a, blocks) == "private" and vc.get("internal_reachable") is not True:
-                    discarded[a] = ("the port check's internal control did not answer (this Mac could not reach internal addresses)"
-                                    if vc.get("internal_reachable") is False else "the port check had no internal control")
+                if vc.get("proxy_answers"):
+                    discarded[a], dkind[a] = PROXY, "proxy"
+                elif X.ip_scope(a, blocks) == "private" and vc.get("internal_reachable") is not True:
+                    discarded[a], dkind[a] = ("the port check's internal control did not answer (this Mac could not reach internal addresses)"
+                                              if vc.get("internal_reachable") is False else "the port check had no internal control"), "internal"
                 elif X.ip_scope(a, blocks) != "private" and vc.get("public_reachable") is False:
-                    discarded[a] = "the port check's public control did not answer"
+                    discarded[a], dkind[a] = "the port check's public control did not answer", "public"
                 elif checked >= 10 and n_open >= 0.8 * checked:
-                    discarded[a] = f"{n_open} of {checked} ports answered: something between here and the host answers for it"
+                    discarded[a], dkind[a] = f"{n_open} of {checked} ports answered: something between here and the host answers for it", "proxy"
                 else:
                     nm[t][a] = (res["scan"], h, vc)
                     discarded.pop(a, None)
-    if discarded:
-        gap("Port check", f"results for {len(discarded)} address(es) discarded (a control failed, or every port answered)",
-            "a port check from the corporate network or a host inside it, where the internal control answers")
+                    dkind.pop(a, None)
+    # a discarded re-check of an address whose earlier check stands is not a gap in the verdict, but it is a limit on the
+    # re-check: it is said apart, with what would let a re-check count
+    superseded = {a: discarded.pop(a) for a in list(discarded) if a in nm["tier1"]}
+    s_kind = {a: dkind.pop(a) for a in superseded}
+    for k in sorted(set(dkind.values())):
+        n_k = [a for a in discarded if dkind[a] == k]
+        gap("Port check", f"results for {len(n_k)} address(es) discarded, and no earlier check of them stands: "
+            + (PROXY if k == "proxy" else "the port check's internal control did not answer" if k == "internal"
+               else "the port check's public control did not answer"), CLOSES[k])
+    for k in sorted(set(s_kind.values())):
+        n_k = [a for a in superseded if s_kind[a] == k]
+        gap("Port check (re-check)", f"a later check of {len(n_k)} address(es) was discarded, so it neither confirms nor changes "
+            "the verdict; the earlier check of those addresses, whose controls answered, stands: "
+            + (PROXY if k == "proxy" else "the port check's internal control did not answer" if k == "internal"
+               else "the port check's public control did not answer"), CLOSES[k])
     ip_names = {}
     for n in names:
         for v in (pub, intr):
@@ -647,7 +670,11 @@ def main():
         return {h["address"] for rec in recs if (rec["result"]["scan"].get("kind") == "check") == want_check
                 for h in rec["result"]["hosts"]}
     chk = [rec for rec in R.nmap["tier1"] if rec["result"]["scan"].get("kind") == "check"]
-    port_cov = {"check": len(addrs(R.nmap["tier1"], True)),
+    # addresses with a check result that counts (an earlier one may stand under a discarded re-check), apart from those
+    # checked with no result left, and the discarded re-checks
+    port_cov = {"check": sum(1 for sc, _, _ in nm["tier1"].values() if sc.get("kind") == "check"),
+                "check_discarded": len({a for a in discarded} & addrs(R.nmap["tier1"], True)),
+                "check_superseded": len(set(superseded) & addrs(R.nmap["tier1"], True)),
                 "check_ports": sorted({p["port"] for rec in chk for h in rec["result"]["hosts"] for p in h["ports"]}),
                 "tier1": len(addrs(R.nmap["tier1"], False)), "tier2": len(addrs(R.nmap["tier2"], False))}
     dev_all = {d["device"] for r in out for d in r["accessed"]["devices"]}

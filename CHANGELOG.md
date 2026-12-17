@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.1 -- 2026-12-17
+
+Found on the first `--recheck DANGLING` run through a VPN tunnel: the tunnel client accepted every connection itself,
+the never-used address included, so the check rightly discarded every result -- but the inventory then described it
+wrongly.
+
+- A discarded check no longer reads as "the public control did not answer" when the never-used address answered: it
+  says something in between answered for every address, and the remedy is a vantage where the never-used address stays
+  silent (not "where the internal control answers", which was offered for public addresses too).
+- A discarded re-check of an address whose earlier check stands is listed apart ("Port check (re-check)"): it neither
+  confirms nor changes the verdict. Only addresses with no result left are a "Port check" gap.
+- The coverage table counts only addresses with a result that counts, and names the discarded ones and the discarded
+  re-checks separately (it had counted every address any check touched).
+- tests/test-check.sh: the proxy discard's reason and remedy; a vouched check followed by a proxy re-check keeps its
+  verdict, is listed apart, and counts once. Five of the new checks fail on 1.7.0.
+
 ## 1.7.0 -- 2026-12-17
 
 New flag: `check <project> --recheck DANGLING` (also `ALIVE`, or both comma-separated). The availability check looked

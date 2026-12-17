@@ -85,7 +85,10 @@ def blocks(inv):
                        f"| Entra sign-ins | {', '.join(cv['entra_workspaces']) or 'NOT READ'} | users who signed in successfully |",
                        f"| Availability check (a connection, a TLS handshake naming the host and one HEAD; ports "
                        f"{', '.join(map(str, pc.get('check_ports') or [])) or '-'}) | "
-                       f"{str(pc.get('check', 0)) + ' addresses' if pc.get('check') else 'not run'} | "
+                       f"{str(pc.get('check', 0)) + ' addresses' if pc.get('check') or pc.get('check_discarded') else 'not run'}"
+                       + (f"; {pc['check_discarded']} more checked, results discarded" if pc.get("check_discarded") else "")
+                       + (f"; a later re-check of {pc['check_superseded']} discarded (their earlier result stands)" if pc.get("check_superseded") else "")
+                       + " | "
                        "whether anything answers on those ports (ALIVE, or DANGLING when nothing does); IIS from the Server header; the host's name from its certificate |",
                        f"| nmap tier 1 (SYN only, 35 ports) | {str(pc.get('tier1', 0)) + ' addresses' if pc.get('tier1') else 'not run'} | whether anything answers (ALIVE or DANGLING) |",
                        f"| nmap tier 2 (service, OS, scripts) | {str(pc.get('tier2', 0)) + ' addresses' if pc.get('tier2') else 'not run'} | IIS, OS, the host's own name |"]

@@ -65,6 +65,13 @@ what the internet sees; Defender EASM still decides exposure.
 
 A refused connection is an answer, not silence: the name stays NOT PROVEN with the ports that refused, never DANGLING.
 
+A discarded check never erases an earlier one its controls vouched for. When a re-check (for example `--recheck
+DANGLING` through a tunnel) is discarded, the earlier result stands, and the inventory lists the re-check apart as
+"Port check (re-check)": it neither confirms nor changes the verdict. Only addresses left with no result that counts are
+a "Port check" gap, and only they are missing from the coverage table's count. A tunnel client that accepts every
+connection itself (every TCP connect "succeeds" at once, the never-used address included) is caught by the blackhole:
+its results are discarded with that reason, and the remedy is a vantage where the never-used address stays silent.
+
 ## Vantage
 
 Each run records the interface, source address and gateway it leaves through. The report states it as it is; it never
