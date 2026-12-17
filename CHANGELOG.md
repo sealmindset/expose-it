@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0 -- 2026-12-17
+
+New flag: `check <project> --recheck DANGLING` (also `ALIVE`, or both comma-separated). The availability check looked
+only at addresses behind names still NOT PROVEN, so a DANGLING verdict could never be re-verified from another vantage
+or network path -- for example from inside the corporate network through the VPN after a first check from outside.
+
+- scan_plan.pick_targets takes the states to re-check; check.py and scan_plan.py pass `--recheck` through. Each added
+  address says why ("re-check of DANGLING").
+- Only our addresses are added (private, or inside an EASM-confirmed block); a third party's address stays excluded.
+  NO RECORD (no address) and PARKED (a third party's) are refused.
+- The newest check of an address still wins in classify, so a re-check replaces the earlier verdict for that address.
+- tests/test-scan.sh: default excludes DANGLING, `--recheck` adds ours and never a third party's, refused states exit.
+
 ## 1.6.2 -- 2026-12-16
 
 Found by CI on the upload of 1.2.0-1.6.1: the Linux runner has no "route -n get", so since 1.5.0 every target fell into

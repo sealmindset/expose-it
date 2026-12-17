@@ -131,4 +131,42 @@ echo "Starting Nmap (test)" > "$(dirname "$sx")/nmap.log"
 python3 -I $S/scan_read.py "$Z" "$sx" >/dev/null 2>&1
 check "scan_read copies the scratch XML into data/raw and reads it" bash -c "[ -f '$zx' ] && [ -f '$(dirname "$zx")/tier1.json' ]"
 check "nmap's log is kept beside it" [ -f "${zx%.xml}.log" ]
+
+# --recheck: by default a DANGLING name's address is never a target (its verdict is settled); --recheck DANGLING adds our
+# addresses behind it, never a third party's; NO RECORD and PARKED cannot be named (no address, or not ours)
+python3 -I - "$PWD/$S" <<'PY' || fail=1
+import sys
+sys.path.insert(0, sys.argv[1])
+import scan_plan as SP
+def rec(name, state, ips, np=()):
+    r = {"name": name, "ips": [{"ip": i, "scope": s} for i, s in ips]}
+    for k in ("state", "iis", "os", "hostname"):
+        r[k] = {"value": "NOT PROVEN" if k in np else "NA"}
+    r["state"]["value"] = state if "state" not in np else "NOT PROVEN"
+    return r
+inv = {"names": [rec("dead.example.com", "DANGLING", [("203.0.113.30", "ours"), ("198.51.100.9", "foreign")]),
+                 rec("open.example.com", "NOT PROVEN", [("10.1.2.3", "private")], np=("state",)),
+                 rec("live.example.com", "ALIVE", [("203.0.113.40", "ours")])]}
+t0, x0, _ = SP.pick_targets(inv)
+t1, x1, w1 = SP.pick_targets(inv, ("DANGLING",))
+t2, _, _ = SP.pick_targets(inv, SP.recheck_of(["p", "--recheck", "dangling,alive"]))
+res = {
+    "default: a DANGLING name's address is not a target": "203.0.113.30" not in t0 and set(t0) == {"10.1.2.3"},
+    "--recheck DANGLING adds our address behind it": set(t1) == {"10.1.2.3", "203.0.113.30"},
+    "--recheck says why: a re-check of DANGLING": w1.get("203.0.113.30") == {"re-check of DANGLING"},
+    "--recheck never adds a third party's address": "198.51.100.9" not in t1 and any(e["ip"] == "198.51.100.9" for e in x1),
+    "--recheck dangling,alive (any case) takes both": set(t2) == {"10.1.2.3", "203.0.113.30", "203.0.113.40"},
+    "no --recheck flag: none": SP.recheck_of(["p", "--dry-run"]) == (),
+}
+for k, v in res.items():
+    print(("ok   " if v else "FAIL ") + k)
+for bad in (("PARKED",), ("NO RECORD",)):
+    try:
+        SP.pick_targets(inv, bad); print(f"FAIL --recheck {bad[0]} is refused")
+    except SystemExit:
+        print(f"ok   --recheck {bad[0]} is refused")
+        continue
+    res["refuse"] = False
+sys.exit(0 if all(res.values()) else 1)
+PY
 exit $fail

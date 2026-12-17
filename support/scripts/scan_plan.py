@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Plan a port check of the addresses the passive reads could not settle. Writes the command; never runs it.
 
-  python3 -I scan_plan.py <project> tier1 [--ports 80,443,...]
+  python3 -I scan_plan.py <project> tier1 [--ports 80,443,...] [--recheck DANGLING[,ALIVE]]
   python3 -I scan_plan.py <project> tier2
 
 tier1  stealth port check: SYN only (half-open, no full connection), no DNS, slow (-T2, at most 20 packets a
        second), one retry. Targets: every address of a name still NOT PROVEN in data/derived/inventory.json (its
-       state, IIS, OS or hostname), that is private or inside an EASM-confirmed block of ours.
+       state, IIS, OS or hostname), that is private or inside an EASM-confirmed block of ours. --recheck DANGLING (or
+       ALIVE) also takes our addresses behind names in that state, to re-verify them from another vantage.
 tier2  what answers: service and version (-sV), OS guess (-O), and the scripts that name a Windows host and its web
        server (http-server-header, http-title, http-ntlm-info, ssl-cert, rdp-ntlm-info, smb-os-discovery). Only the
        ports tier1 found open, only on those addresses. NOT stealthy: it completes connections and sends requests.
@@ -80,14 +81,23 @@ def vantage(ip):
     return out
 
 
-def pick_targets(inv):
-    """Our addresses (private, or inside an EASM-confirmed block) behind every name with a NOT PROVEN field; a third
-    party's address is listed in `excluded` with its name and why, never a target."""
+RECHECK = ("DANGLING", "ALIVE")   # states whose addresses --recheck may add; NO RECORD has none, PARKED is a third party's
+
+
+def pick_targets(inv, recheck=()):
+    """Our addresses (private, or inside an EASM-confirmed block) behind every name with a NOT PROVEN field, and, with
+    --recheck, behind every name in those states (to re-verify a verdict from another vantage); a third party's address
+    is listed in `excluded` with its name and why, never a target."""
+    bad = [s_ for s_ in recheck if s_ not in RECHECK]
+    if bad:
+        sys.exit(f"expose-it: --recheck takes {' or '.join(RECHECK)}, not {', '.join(bad)}")
     targets, excluded, why = {}, [], {}
     for r in inv["names"]:
         if r["state"]["value"] in ("NO RECORD", "PARKED"):
             continue
         open_q = [k for k in ("state", "iis", "os", "hostname") if r[k]["value"] == "NOT PROVEN"]
+        if r["state"]["value"] in recheck:
+            open_q.append(f"re-check of {r['state']['value']}")
         if not open_q:
             continue
         for ip in r["ips"]:
@@ -97,6 +107,14 @@ def pick_targets(inv):
             else:
                 excluded.append({"name": r["name"], "ip": ip["ip"], "why": f"{ip['scope']} address: not ours to scan"})
     return targets, excluded, why
+
+
+def recheck_of(a):
+    """The states named by --recheck (comma-separated), upper-cased; none by default."""
+    if "--recheck" not in a:
+        return ()
+    i = a.index("--recheck") + 1
+    return tuple(x.strip().upper() for x in (a[i] if i < len(a) else "").split(",") if x.strip())
 
 
 def ours_blocks(project):
@@ -191,7 +209,7 @@ def main():
     inv = X.load_json(project, "data/derived/inventory.json")
     if not inv:
         sys.exit("expose-it: classify the passive reads first (classify.py): the plan scans only what they left NOT PROVEN")
-    targets, excluded, why = pick_targets(inv)
+    targets, excluded, why = pick_targets(inv, recheck_of(a))
     scan_ports = ports
     if tier == "tier2":
         reads = port_reads(project)

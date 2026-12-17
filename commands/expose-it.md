@@ -1,7 +1,7 @@
 ---
 name: expose-it
 description: Find out whether a list of host names is still in use, and who can reach it. For each name (a list, a file, or a range such as bed{1..999}.comfort.com, which also checks the zero-padded bed001-bed099, over one domain or several: bed{1..999}.{comfort,selectcomfort,sleepnumber}.com), it decides ALIVE, PARKED, DANGLING (points at nothing that answers, or at an alias that does not exist), NOT PROVEN or NO RECORD; and for the ones in use, whether they run IIS, the OS, the hostname, the IP addresses, whether they are internal only or exposed to the internet (Defender EASM decides), and who successfully reached them (managed devices from Defender for Endpoint, users from Entra sign-ins). Passive and read-only first (public and internal DNS, the zone's known hosts, EASM, Defender, Entra); then, only for our own addresses left NOT PROVEN and only on the person's go, availability checks the way a monitor makes them (a connection, a TLS handshake naming the host, one HTTP HEAD, an honest user agent; a few at a time, random order, random gaps and pauses; no root), with controls so a check from the wrong place proves nothing; DNS answers are kept in a local cache and reused. A deeper nmap look runs only when asked, as root through the macOS administrator prompt. Ships the leadership briefing + technical companion + generated appendix, the inventory as CSV, and drafts for the CSIRT channel, as Markdown and PDF, closed by an independent fact-check. Only when the user asks -- they run /expose-it, or ask "are these hosts alive or parked", "which of these names are still in use", "is bed12.comfort.com running IIS", "who is reaching these hosts" -- never start it on your own.
-argument-hint: "<names | range | @file> [--pad width|none|all] | check <project> | scan <project> [tier1|tier2] | read-scan <project> <xml> | rebuild <project> | refresh <project> [--fresh] | update | help"
+argument-hint: "<names | range | @file> [--pad width|none|all] | check <project> [--recheck DANGLING] | scan <project> [tier1|tier2] | read-scan <project> <xml> | rebuild <project> | refresh <project> [--fresh] | update | help"
 allowed-tools:
   - Read
   - Write
@@ -35,7 +35,7 @@ line; `update` says the version before and after; the build's first line names t
 
 **When the input is exactly `help` (any case), or `--help` or `-h`: show the list below as it is, and do nothing else.**
 
-**/expose-it 1.6.2.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
+**/expose-it 1.7.0.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
 
 | You type | What happens |
 |---|---|
@@ -44,6 +44,7 @@ line; `update` says the version before and after; the build's first line names t
 | `/expose-it host1.x.com host2.x.com` or `@names.txt` | exactly those names (a file: one per line, `#` comments) |
 | `--pad none` / `--pad all` | only as written / every padding width (bed1, bed01, bed001) |
 | `/expose-it check <project>` | availability checks for an earlier run: our NOT PROVEN addresses, one connection, TLS handshake and HEAD each, spread out at random; no root |
+| `/expose-it check <project> --recheck DANGLING` | the same, also re-checking our addresses behind DANGLING names (to re-verify them from another vantage or path) |
 | `/expose-it scan <project> [tier1\|tier2]` | a deeper nmap look, only when asked: the command runs as root through the macOS administrator prompt (your password goes into the macOS window) |
 | `/expose-it read-scan <project> <xml>` | read nmap's result into the run (from its scratch folder), then rebuild |
 | `/expose-it rebuild <project>` | rebuild every document from the saved reads (no new reads) |

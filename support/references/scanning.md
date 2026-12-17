@@ -9,7 +9,7 @@ heads-up.
 
 | What | How |
 |---|---|
-| Targets | every address of ours (private, or inside an EASM-confirmed block) behind a name still NOT PROVEN; the names come from the local DNS cache, so nothing is resolved again |
+| Targets | every address of ours (private, or inside an EASM-confirmed block) behind a name still NOT PROVEN; with `--recheck DANGLING` (or `ALIVE`), also behind names in that state, to re-verify a verdict from another vantage or network path (NO RECORD has no address; PARKED is a third party's, so neither can be named); the names come from the local DNS cache, so nothing is resolved again |
 | Port 443 | a full TCP connection, a TLS handshake naming the host (SNI), one `HEAD /` for the host name |
 | Port 80 | a full TCP connection, one `HEAD /` for the host name |
 | Other ports (only when given) | a TCP connection only (a `HEAD` when listed in `--http-ports`) |

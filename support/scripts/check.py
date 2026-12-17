@@ -4,10 +4,12 @@
   python3 -I check.py <project> [--ports 443,80] [--workers 4] [--gap 2-8] [--pause 20-60] [--every 15-30]
                                 [--timeout 3] [--http-ports 80,8080] [--tls-ports 443,8443]
                                 [--control-public ip:port] [--control-internal ip:port] [--blackhole ip:port]
-                                [--dry-run]
+                                [--recheck DANGLING[,ALIVE]] [--dry-run]
 
 Targets: the same as scan_plan.py's -- every address of ours (private, or inside an EASM-confirmed block) behind a name
-still NOT PROVEN in data/derived/inventory.json. A third party's address is never touched (refused, control or not).
+still NOT PROVEN in data/derived/inventory.json; with --recheck DANGLING (or ALIVE), also our addresses behind names in
+that state, to re-verify a verdict from another vantage. A third party's address is never touched (refused, control
+or not).
 
 Each address, the way an uptime monitor checks a site, under the host name it serves:
   443  a full TCP connection, a TLS handshake naming the host (SNI), then one HTTP HEAD / for the host name
@@ -78,6 +80,7 @@ class Opt:
         self.c_public, self.c_internal = val("--control-public", ""), val("--control-internal", "")
         self.blackhole = val("--blackhole", BLACKHOLE)
         self.dry = "--dry-run" in a
+        self.recheck = SP.recheck_of(a)
         self.ua = f"expose-it/{X.version()} availability check"
 
 
@@ -241,9 +244,10 @@ def main():
     inv = X.load_json(project, "data/derived/inventory.json")
     if not inv:
         sys.exit("expose-it: classify the passive reads first (classify.py): the check looks only at what they left NOT PROVEN")
-    targets, excluded, why = SP.pick_targets(inv)
+    targets, excluded, why = SP.pick_targets(inv, opt.recheck)
     if not targets:
-        print(f"/expose-it {X.version()}: nothing to check: no address of ours is left NOT PROVEN")
+        print(f"/expose-it {X.version()}: nothing to check: no address of ours is left NOT PROVEN"
+              + (f" or behind a {' or '.join(opt.recheck)} name" if opt.recheck else ""))
         return
     groups = plan_groups(project, inv, opt, targets)
     run = [g for g in groups if g["blackhole"]]

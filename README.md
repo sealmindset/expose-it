@@ -1,4 +1,4 @@
-**/expose-it 1.6.2.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
+**/expose-it 1.7.0.** `/expose-it update` installs a newer one from the clone (`~/code/expose-it`). What each release changed: `CHANGELOG.md` in the clone.
 
 # /expose-it
 
@@ -43,6 +43,7 @@ Entra sign-ins). Every verdict carries its evidence and where to look for it in 
 | `/expose-it host1.x.com host2.x.com` or `@names.txt` | exactly those names |
 | `--pad none` / `--pad all` | only as written / every padding width |
 | `/expose-it check <project>` | availability checks for an earlier run (no root) |
+| `/expose-it check <project> --recheck DANGLING` | the same, also re-verifying the DANGLING names' addresses |
 | `/expose-it scan <project> [tier1\|tier2]` | a deeper nmap look, only when asked (root through the macOS prompt) |
 | `/expose-it read-scan <project> <xml>` | read nmap's result, then rebuild |
 | `/expose-it rebuild <project>` / `refresh <project> [--fresh]` | rebuild from the saved reads / read again (DNS from the cache unless `--fresh`), then rebuild |
