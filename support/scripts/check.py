@@ -362,10 +362,14 @@ def run_group(project, opt, g, excluded, why):
         got = checks.get(k) or []
         return None if k not in controls else (bool(got) and all(c["state"] in ("open", "closed") for c in got))
     proxy = any(c["state"] == "open" for c in checks["blackhole"])
-    vc = {"internal_reachable": answered("internal"), "public_reachable": answered("public"), "proxy_answers": proxy}
+    raw = {"internal": answered("internal"), "public": answered("public")}
+    vc = {"internal_reachable": raw["internal"], "public_reachable": raw["public"], "proxy_answers": proxy}
     if proxy:   # something answers for an address that is never in use: no answer here proves anything
+        # *_reachable then means "can this path vouch": no, whatever the controls did. What they did is kept apart, so a
+        # reader never takes the discard for a control that failed.
         vc["internal_reachable"] = False if "internal" in controls else None
         vc["public_reachable"] = False if "public" in controls else None
+        vc["controls_answered"] = {k: v_ for k, v_ in raw.items() if v_ is not None}
         print("PROXY: the never-used address answered: something between this Mac and the targets answers for everything; "
               "every result is discarded")
     hosts = []
@@ -389,10 +393,10 @@ def run_group(project, opt, g, excluded, why):
     C.save(od, "check", "check", {"targets": len(order), "ports": opt.ports, "user_agent": opt.ua}, 200, res)
     op = [h for h in hosts if any(p["state"] == "open" for p in h["ports"])]
     print(f"/expose-it {X.version()}: {len(hosts)} addresses checked ({exit_}), {len(op)} with an open port; controls: "
-          + ", ".join(f"{k} {'answered' if v_ else 'DID NOT answer'}" for k, v_ in vc.items() if k != "proxy_answers" and v_ is not None)
-          + ("; PROXY answered: all discarded" if proxy else ""))
+          + ", ".join(f"{k} {'answered' if v_ else 'DID NOT answer'}" for k, v_ in raw.items() if v_ is not None)
+          + ("; the never-used address answered too: every result is discarded, open ports included" if proxy else ""))
     for k in ("internal_reachable", "public_reachable"):
-        if vc[k] is False:
+        if vc[k] is False and not proxy:
             print(f"CONTROL FAILED: {k.replace('_reachable', '')} control did not answer every time, so silence on those addresses "
                   "proves nothing (they stay NOT PROVEN); an open port still counts")
     print(f"saved {os.path.relpath(od, project)}/check.json")

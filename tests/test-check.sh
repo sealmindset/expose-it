@@ -119,9 +119,13 @@ check "a refused connection is never DANGLING" [ "$(v "$Q" quiet.example.com sta
 check "the reason says it refused" has "$Q" quiet.example.com state.reason "refused the connection"
 
 B="$t/b"; mk "$B"
-python3 -I $S/check.py "$B" --ports "$OPEN" --http-ports "$OPEN" --control-internal "127.0.0.1:$OPEN" \
-  --gap 0-0 --pause 0-0 --every 1000-1000 --timeout 1 --workers 2 --blackhole "127.0.0.1:$OPEN" >/dev/null 2>&1
+bout="$(python3 -I $S/check.py "$B" --ports "$OPEN" --http-ports "$OPEN" --control-internal "127.0.0.1:$OPEN" \
+  --gap 0-0 --pause 0-0 --every 1000-1000 --timeout 1 --workers 2 --blackhole "127.0.0.1:$OPEN" 2>&1)"
 check "the blackhole answering marks a proxy" [ "$(res "$B" "r['vantage_checks']['proxy_answers']")" = "True" ]
+check "with a proxy, the run never says a control failed, or that an open port still counts" \
+  bash -c "! printf '%s' \"\$1\" | grep -qE 'CONTROL FAILED|an open port still counts' && printf '%s' \"\$1\" | grep -q 'open ports included'" _ "$bout"
+check "with a proxy, what the controls did is kept apart (the internal control answered)" \
+  [ "$(res "$B" "r['vantage_checks']['controls_answered']")" = "{'internal': True}" ]
 python3 -I $S/classify.py "$B" >/dev/null
 check "with a proxy, the results are discarded (quiet stays NOT PROVEN)" [ "$(v "$B" quiet.example.com state.value)" = "NOT PROVEN" ]
 gaps() { python3 -I -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]+'/data/derived/inventory.json'))['gaps']))" "$1"; }
@@ -129,6 +133,7 @@ cov() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]+'/data/
 check "a proxy's discard says the never-used address answered, not that the control failed" \
   bash -c "printf '%s' \"\$1\" | grep -q 'the never-used one included' && ! printf '%s' \"\$1\" | grep -q 'public control did not answer'" _ "$(gaps "$B")"
 check "its remedy is a vantage where the never-used address stays silent" bash -c "printf '%s' \"\$1\" | grep -q 'never-used address stays silent'" _ "$(gaps "$B")"
+check "its remedy names who grants the access" bash -c "printf '%s' \"\$1\" | grep -q 'granted by the team that runs it' && printf '%s' \"\$1\" | grep -q \"from the tunnel's administrator\"" _ "$(gaps "$B")"
 check "addresses with no result left are not counted as checked" [ "$(cov "$B" check)" = "0" ]
 
 # a re-check through a proxy never erases an earlier check whose controls answered: the verdict stands, the re-check is

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.3 -- 2026-12-17
+
+Found by the independent fact-check of the first `--recheck` run.
+
+- check.py, on a path where the never-used address answered: it no longer prints "CONTROL FAILED ... an open port still
+  counts" (nothing on that path counts, open ports included), and its summary says what the controls did and that the
+  never-used address answered too. The saved record keeps what the controls did apart (`controls_answered`), so a
+  reader never takes the discard for a failed control; `*_reachable` stays false there ("this path cannot vouch").
+- The generated "Port check" gaps name who grants the access that closes them (a login on a server inside the
+  corporate network, from the team that runs it; or a bypass of the tunnel, from its administrator), not only where to
+  check from.
+- tests/test-check.sh: the proxy run's messages, the kept control results, and the remedy naming the access. All three
+  fail on 1.7.2.
+
 ## 1.7.2 -- 2026-12-17
 
 - The remedy for a check discarded because something answered for every address no longer says "off the VPN": the

@@ -208,11 +208,14 @@ def main():
     # discarded re-check is reported apart from the addresses left with no result at all.
     PROXY = ("something between the checking machine and the address answered for every address, the never-used one "
              "included (a tunnel or proxy), so nothing in that check came from the host")
-    CLOSES = {"proxy": "the skill's availability check from a vantage where the never-used address stays silent: not through "
-                       "a tunnel or proxy that answers for every address (a host inside the corporate network, or a machine "
-                       "whose traffic no VPN or security tunnel carries)",
-              "internal": "a port check from the corporate network or a host inside it, where the internal control answers",
-              "public": "the skill's availability check from a vantage where its public control answers on the same path"}
+    CLOSES = {"proxy": "the skill's availability check from a vantage where the never-used address stays silent and a known-open "
+                       "address of ours answers on the same path: a login on a server inside the corporate network (granted by "
+                       "the team that runs it), or a route no tunnel client answers for (the VPN connected, with a control on its "
+                       "route; or a bypass of the tunnel for these addresses, from the tunnel's administrator)",
+              "internal": "a port check from a host inside the corporate network, where the internal control answers (a login "
+                          "there, granted by the team that runs it)",
+              "public": "the skill's availability check from a network that reaches our public addresses, with its public control "
+                        "answering on the same path (off any tunnel, or with the tunnel's administrator bypassing these addresses)"}
     nm, discarded, dkind = {"tier1": {}, "tier2": {}}, {}, {}
     for t in ("tier1", "tier2"):
         for rec in R.nmap[t]:
